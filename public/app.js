@@ -1,0 +1,566 @@
+import { marked } from '/vendor/marked.js';
+import DOMPurify from '/vendor/purify.js';
+import { mediaPaths, spoken } from './text.js';
+
+const $ = (id) => document.getElementById(id);
+const wide = matchMedia('(min-width: 56rem)');
+const EMPTY = { id: null, items: [], partial: '', running: false, background: 0, pending: [] };
+
+let chat = structuredClone(EMPTY);
+let chats = [];
+let online = false;
+let loading = null; // events that arrive while a chat is being fetched
+let loadNo = 0;
+let wanted = null; // the chat being opened, which a reconnect must not undo
+let lastSign = 0;
+let events;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c != null));
+  return node;
+}
+
+async function api(url, body, timeout = 15_000) {
+  let res;
+  try {
+    res = await fetch(url, {
+      signal: timeout ? AbortSignal.timeout(timeout) : undefined,
+      ...(body && { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }),
+    });
+  } catch {
+    throw new Error("Can't reach your PC. Check that it's on, Eris is running, and Tailscale is connected.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && url !== '/api/pair') showPair();
+  if (!res.ok) throw new Error(data.error ?? "Your PC didn't answer. Check that Eris is running there.");
+  return data;
+}
+
+function problem(message) {
+  $('problem').hidden = !message;
+  $('problem').textContent = message ?? '';
+}
+const attempt = (fn) => async (...args) => {
+  problem();
+  try {
+    return await fn(...args);
+  } catch (e) {
+    problem(e.message);
+  }
+};
+
+/* ---------- Drawing ---------- */
+
+DOMPurify.addHook('afterSanitizeAttributes', (n) => {
+  if (n.tagName === 'A') {
+    n.target = '_blank';
+    n.rel = 'noopener noreferrer';
+  }
+});
+
+function markdown(text) {
+  const box = el('div', { className: 'claude' });
+  box.innerHTML = DOMPurify.sanitize(marked.parse(text), {
+    FORBID_TAGS: ['img', 'style', 'form', 'input', 'button', 'svg', 'math', 'video', 'audio'],
+    FORBID_ATTR: ['style', 'id', 'class', 'name'],
+  });
+  for (const t of box.querySelectorAll('table')) {
+    const wrap = el('div', { className: 'table' });
+    t.replaceWith(wrap);
+    wrap.append(t);
+  }
+  return box;
+}
+
+function media(path) {
+  const src = `/api/file?path=${encodeURIComponent(path)}`;
+  const name = path.split('\\').pop();
+  const caption = el('figcaption', { textContent: name });
+  const view = /\.(mp4|webm|mov)$/i.test(path)
+    ? el('video', { src, controls: true, preload: 'metadata', playsInline: true })
+    : /\.(mp3|wav|m4a)$/i.test(path)
+      ? el('audio', { src, controls: true, preload: 'none' })
+      : el('img', { src, alt: name, loading: 'lazy' });
+  view.onerror = () => {
+    view.remove();
+    caption.textContent = `${name} couldn't be opened. It may have been moved or deleted.`;
+  };
+  return el('figure', { className: 'media' }, view, caption);
+}
+
+const fieldList = (fields) =>
+  el('dl', { className: 'fields' }, ...fields.map((f) => el('div', {}, el('dt', { textContent: f.label.replaceAll('_', ' ') }), el('dd', {}, el('pre', { textContent: f.value })))));
+
+const icon = (name) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  svg.setAttribute('aria-hidden', 'true');
+  return svg;
+};
+
+function draw(item) {
+  if (item.role === 'claude') {
+    const box = markdown(item.text);
+    box.append(...mediaPaths(item.text).map(media));
+    return box;
+  }
+  if (item.role !== 'tool') return el('div', { className: item.role, textContent: item.text });
+  const label = { running: 'Working', waiting: 'Waiting for you', done: 'Done', failed: 'Failed', stopped: 'Stopped' }[item.state];
+  const box = el(
+    'details',
+    { className: 'tool' },
+    el('summary', {}, el('span', { textContent: item.title }), el('span', { className: 'state', textContent: label }), icon('down')),
+    fieldList([...item.fields, ...(item.output ? [{ label: 'Result', value: item.output }] : [])]),
+  );
+  box.dataset.state = item.state;
+  return box;
+}
+
+const nearEnd = () => $('scroll').scrollHeight - $('scroll').scrollTop - $('scroll').clientHeight < 120;
+const toEnd = () => ($('scroll').scrollTop = $('scroll').scrollHeight);
+let follow = true;
+// Keeps the newest message in view when replies grow, pictures load or the gold sheet opens.
+new ResizeObserver(() => {
+  if (follow) toEnd();
+  $('latest').hidden = nearEnd();
+}).observe($('log'));
+new ResizeObserver(() => follow && toEnd()).observe($('scroll'));
+
+function putItem(item) {
+  const old = document.getElementById(`m-${item.id}`);
+  const node = draw(item);
+  node.id = `m-${item.id}`;
+  if (old) {
+    if (old.open) node.open = true;
+    old.replaceWith(node);
+  } else $('log').insertBefore(node, $('partial'));
+}
+
+let partialQueued = false;
+function drawPartial() {
+  if (partialQueued) return;
+  partialQueued = true;
+  requestAnimationFrame(() => {
+    partialQueued = false;
+    $('partial')?.remove();
+    if (!chat.partial) return;
+    const node = markdown(chat.partial);
+    node.id = 'partial';
+    $('log').append(node);
+  });
+}
+
+function drawStatus() {
+  const [state, text] = !online
+    ? ['offline', "Can't reach your PC"]
+    : chat.pending.length
+      ? ['waiting', 'Waiting for you']
+      : chat.running
+        ? ['working', 'Working on your PC']
+        : chat.background
+          ? ['working', 'Still running something in the background']
+          : ['ready', 'Ready'];
+  $('status').dataset.state = state;
+  if ($('status').textContent !== text) $('status').textContent = text;
+  $('stop').hidden = !chat.running && !chat.background;
+  $('empty').hidden = chat.items.length > 0 || chat.running;
+  $('title').textContent = chats.find((c) => c.id === chat.id)?.title ?? chat.items.find((i) => i.role === 'user')?.text ?? 'New chat';
+  $('open-chats').classList.toggle('waiting', chats.some((c) => c.waiting && c.id !== chat.id));
+  drawTurn();
+}
+
+function drawAll() {
+  $('log').replaceChildren(...chat.items.map((i) => Object.assign(draw(i), { id: `m-${i.id}` })));
+  drawPartial();
+  drawStatus();
+  follow = true;
+  toEnd();
+  $('latest').hidden = true;
+}
+
+/* ---------- Gold: your turn ---------- */
+
+function drawTurn() {
+  const card = chat.pending[0];
+  $('composer').hidden = !!card;
+  const shown = $('turn').firstElementChild;
+  if (shown?.dataset.id === card?.requestId) {
+    const more = shown?.querySelector('.more');
+    if (more && !shown.querySelector('.yes').disabled) more.textContent = moreText();
+    return;
+  }
+  $('turn').replaceChildren();
+  if (!card) return;
+
+  const node = el('form', { className: 'turn' });
+  node.dataset.id = card.requestId;
+  const question = card.kind === 'question';
+  const no = el('button', { type: 'button', textContent: question ? 'Skip' : 'Deny' });
+  const yes = el('button', { className: 'yes', textContent: question ? 'Send answer' : 'Allow' });
+  const body = el('div', { className: 'body', tabIndex: 0 }, ...(question ? card.questions.map(drawQuestion) : [card.reason && el('p', { textContent: card.reason }), fieldList(card.fields)]));
+  node.append(
+    el('h2', { textContent: question ? 'Claude has a question' : `Allow this? ${card.title}` }),
+    body,
+    el('p', { className: 'more', role: 'status', textContent: moreText() }),
+    el('div', { className: 'actions' }, no, yes),
+  );
+
+  const reply = async (allow) => {
+    let answers;
+    if (question && allow) {
+      answers = readAnswers(node, card.questions);
+      if (!answers) return (node.querySelector('.more').textContent = 'Answer every question first, or tap Skip.');
+    }
+    no.disabled = yes.disabled = true;
+    try {
+      await api('/api/answer', { id: chat.id, requestId: card.requestId, allow, answers });
+    } catch (e) {
+      problem(e.message);
+      no.disabled = yes.disabled = false;
+      load(chat.id);
+    }
+  };
+  no.onclick = () => reply(false);
+  node.onsubmit = (e) => {
+    e.preventDefault();
+    reply(true);
+  };
+  // The sheet appears where the send button was, so ignore a tap already on its way.
+  // Allow also waits until the end has been on screen, so nothing can hide below the fold.
+  no.disabled = yes.disabled = true;
+  let ready = false;
+  const unlock = () => {
+    const read = question || body.scrollHeight - body.scrollTop - body.clientHeight < 8;
+    if (ready && read) {
+      yes.disabled = false;
+      body.onscroll = null;
+      node.querySelector('.more').textContent = moreText();
+    } else if (!read) node.querySelector('.more').textContent = 'Scroll to the end to allow this.';
+  };
+  body.onscroll = unlock;
+  $('turn').append(node);
+  unlock();
+  setTimeout(() => {
+    ready = true;
+    no.disabled = false;
+    unlock();
+  }, 700);
+  navigator.vibrate?.(60);
+}
+
+const moreText = () => (chat.pending.length > 1 ? `${chat.pending.length - 1} more after this` : '');
+
+function drawQuestion(q, i) {
+  return el(
+    'fieldset',
+    {},
+    el('legend', { textContent: q.question }),
+    ...q.options.map((o) =>
+      el('label', { className: 'option' }, el('input', { type: q.multiSelect ? 'checkbox' : 'radio', name: `q${i}`, value: o.label }), el('span', {}, el('strong', { textContent: o.label }), o.description)),
+    ),
+    el('input', { className: 'other', name: `other${i}`, placeholder: 'Or type your own answer', ariaLabel: `Your own answer to: ${q.question}` }),
+  );
+}
+
+function readAnswers(form, questions) {
+  const data = new FormData(form);
+  const out = {};
+  for (const [i, q] of questions.entries()) {
+    const own = data.get(`other${i}`).trim();
+    const picked = data.getAll(`q${i}`);
+    const all = own ? (q.multiSelect ? [...picked, own] : [own]) : picked;
+    if (!all.length) return null;
+    out[q.question] = all.join(', ');
+  }
+  return out;
+}
+
+/* ---------- Chats and live events ---------- */
+
+async function load(id) {
+  const mine = ++loadNo;
+  wanted = id;
+  loading = [];
+  try {
+    const next = id ? await api(`/api/chat?id=${encodeURIComponent(id)}`) : structuredClone(EMPTY);
+    if (mine !== loadNo) return;
+    chat = next;
+    history.replaceState(null, '', id ? `#${id}` : '/');
+    drawAll();
+  } finally {
+    if (mine === loadNo) {
+      const missed = loading;
+      loading = null;
+      missed.forEach(onEvent);
+    }
+  }
+}
+
+async function loadChats() {
+  chats = await api('/api/chats');
+  $('chat-list').replaceChildren(
+    ...chats.map((c) => {
+      const state = c.waiting ? 'waiting' : c.running ? 'running' : '';
+      const b = el(
+        'button',
+        { onclick: () => pick(c.id) },
+        el('strong', { textContent: c.title }),
+        el('small', { className: state, textContent: c.waiting ? 'Waiting for you' : c.running ? 'Working' : ago(c.at) }),
+      );
+      b.setAttribute('aria-current', c.id === chat.id);
+      return el('li', {}, b);
+    }),
+  );
+  drawStatus();
+}
+
+function ago(at) {
+  const mins = Math.round((at - Date.now()) / 60_000);
+  const f = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+  if (mins > -1) return 'just now';
+  if (mins > -60) return f.format(mins, 'minute');
+  if (mins > -1440) return f.format(Math.round(mins / 60), 'hour');
+  return f.format(Math.round(mins / 1440), 'day');
+}
+
+const pick = attempt(async (id) => {
+  if (!wide.matches) $('chats').close();
+  speechSynthesis?.cancel();
+  await load(id);
+  await loadChats();
+});
+
+function onEvent(e) {
+  if (['running', 'pending', 'settled'].includes(e.type)) refreshChats();
+  if (loading) return loading.push(e);
+  if (!e.chat || e.chat !== chat.id) return;
+  if (e.type === 'item') {
+    const at = chat.items.findIndex((i) => i.id === e.item.id);
+    if (at < 0) chat.items.push(e.item);
+    else chat.items[at] = e.item;
+    if (e.item.role === 'claude') chat.partial = '';
+    if (!chat.partial) $('partial')?.remove();
+    putItem(e.item);
+  }
+  if (e.type === 'delta') {
+    if (e.start > chat.partial.length) return void attempt(load)(chat.id);
+    chat.partial = chat.partial.slice(0, e.start) + e.text;
+    drawPartial();
+    return;
+  }
+  if (e.type === 'pending' && !chat.pending.some((p) => p.requestId === e.card.requestId)) chat.pending.push(e.card);
+  if (e.type === 'settled') chat.pending = chat.pending.filter((p) => p.requestId !== e.requestId);
+  if (e.type === 'background') chat.background = e.count;
+  if (e.type === 'running') {
+    if (chat.running && !e.running) readAloud();
+    chat.running = e.running;
+  }
+  drawStatus();
+}
+
+let chatsTimer;
+function refreshChats() {
+  clearTimeout(chatsTimer);
+  chatsTimer = setTimeout(() => loadChats().catch(() => {}), 300);
+}
+
+let retry;
+function connect() {
+  clearTimeout(retry);
+  events?.close();
+  lastSign = Date.now();
+  events = new EventSource('/api/events');
+  events.onmessage = (m) => {
+    const e = JSON.parse(m.data);
+    lastSign = Date.now();
+    if (e.type === 'beat') return;
+    if (e.type !== 'hello') return onEvent(e);
+    online = true;
+    problem();
+    attempt(async () => {
+      await load(wanted);
+      await loadChats();
+    })();
+  };
+  events.onerror = () => {
+    online = false;
+    drawStatus();
+    events.close();
+    retry = setTimeout(connect, 3000);
+  };
+}
+
+// The PC says something every 20 seconds. Silence means it slept or lost its connection.
+setInterval(() => {
+  if (document.hidden || $('app').hidden || Date.now() - lastSign < 45_000) return;
+  online = false;
+  drawStatus();
+  connect();
+}, 5000);
+
+/* ---------- Writing and speaking ---------- */
+
+let draft; // keeps its ids on a retry, so the PC can tell it is the same message
+
+const send = attempt(async () => {
+  const text = $('text').value.trim();
+  if (!text) return;
+  if (listening) {
+    listening.onresult = null;
+    listening.abort();
+  }
+  const from = chat.id;
+  if (draft?.text !== text || draft.from !== from) draft = { from, text, id: from ?? crypto.randomUUID(), messageId: crypto.randomUUID() };
+  const { id, messageId } = draft;
+  $('send').disabled = true;
+  try {
+    await api('/api/send', { id, text, messageId }, 0);
+    draft = null;
+    if ($('text').value.trim() === text) $('text').value = '';
+    if (!from && chat.id === from) await load(id);
+    follow = true;
+    toEnd();
+  } finally {
+    $('send').disabled = false;
+  }
+});
+
+$('composer').onsubmit = (e) => {
+  e.preventDefault();
+  send();
+};
+$('text').onkeydown = (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer: fine)').matches) {
+    e.preventDefault();
+    send();
+  }
+};
+$('stop').onclick = attempt(() => api('/api/stop', { id: chat.id }));
+
+const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+let listening;
+$('mic').hidden = !Recognition;
+$('mic').onclick = () => {
+  if (listening) return listening.stop();
+  problem();
+  speechSynthesis?.cancel();
+  const before = $('text').value.trim();
+  listening = new Recognition();
+  listening.lang = navigator.language;
+  listening.interimResults = true;
+  listening.onresult = (e) => {
+    $('text').value = [before, ...[...e.results].map((r) => r[0].transcript.trim())].filter(Boolean).join(' ');
+  };
+  listening.onerror = (e) => {
+    if (e.error === 'not-allowed') problem('Eris needs the microphone. Allow it in this app’s settings on your phone.');
+    else if (e.error === 'network') problem('Your phone couldn’t turn that into text. Check its internet and try again.');
+  };
+  listening.onend = () => {
+    listening = null;
+    $('mic').setAttribute('aria-pressed', 'false');
+  };
+  listening.start();
+  $('mic').setAttribute('aria-pressed', 'true');
+};
+
+let aloud = localStorage.getItem('aloud') === '1';
+const showAloud = () => $('speak').setAttribute('aria-pressed', aloud);
+const say = (s) => speechSynthesis.speak(new SpeechSynthesisUtterance(s));
+function readAloud() {
+  const last = chat.items.findLast((i) => i.role === 'claude');
+  if (aloud && last) spoken(last.text).forEach(say);
+}
+$('speak').hidden = !('speechSynthesis' in window);
+$('speak').onclick = () => {
+  aloud = !aloud;
+  localStorage.setItem('aloud', aloud ? '1' : '0');
+  showAloud();
+  speechSynthesis.cancel();
+  if (aloud) say('I will read replies aloud.'); // also unlocks sound on the phone
+};
+showAloud();
+
+/* ---------- Notifications ---------- */
+
+async function showAlerts() {
+  const usable = 'PushManager' in window && 'serviceWorker' in navigator;
+  const on = usable && Notification.permission === 'granted' && (await (await navigator.serviceWorker.ready).pushManager.getSubscription());
+  $('alerts').hidden = !usable || !!on;
+  $('alerts-note').textContent = on ? 'Notifications are on.' : usable ? '' : 'This browser can’t show notifications.';
+}
+$('alerts').onclick = async () => {
+  try {
+    if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked. Allow them for Eris in your phone’s settings.');
+    const reg = await navigator.serviceWorker.ready;
+    const { key } = await api('/api/push-key');
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+    await api('/api/push', sub.toJSON());
+    await showAlerts();
+  } catch (e) {
+    $('alerts-note').textContent = e.message;
+  }
+};
+
+/* ---------- Start ---------- */
+
+function showPair() {
+  events?.close();
+  clearTimeout(retry);
+  $('app').hidden = true;
+  $('pair').hidden = false;
+  $('code').focus();
+}
+
+function placeChats() {
+  $('chats').close();
+  if (wide.matches) $('chats').open = true; // show() would steal the focus
+}
+
+function showApp() {
+  $('pair').hidden = true;
+  $('app').hidden = false;
+  placeChats();
+  chat.id = wanted = location.hash.slice(1) || null;
+  connect();
+  showAlerts();
+}
+
+async function start() {
+  try {
+    await api('/api/hello', undefined, 5000);
+  } catch {
+    if (!$('pair').hidden) return;
+  }
+  showApp(); // also when the PC is off: the app then says so and keeps trying
+}
+
+$('pair-form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('pair-error').textContent = '';
+  try {
+    await api('/api/pair', { code: $('code').value });
+    showApp();
+  } catch (err) {
+    $('pair-error').textContent = err.message;
+  }
+};
+$('open-chats').onclick = () => {
+  $('chats').showModal();
+  loadChats().catch(() => {});
+};
+$('close-chats').onclick = () => $('chats').close();
+$('chats').onclick = (e) => e.target === $('chats') && !wide.matches && $('chats').close();
+$('new-chat').onclick = () => pick(null).then(() => $('text').focus());
+$('latest').onclick = toEnd;
+$('scroll').onscroll = () => ($('latest').hidden = follow = nearEnd());
+wide.onchange = placeChats;
+document.onvisibilitychange = () => {
+  if (!document.hidden && !$('app').hidden) connect(); // phones drop the stream while asleep
+};
+
+navigator.serviceWorker?.register('sw.js');
+navigator.serviceWorker?.addEventListener('message', (e) => e.data.open && pick(e.data.open));
+start();

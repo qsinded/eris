@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#071711">
+  <title>Eris</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <svg hidden>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10H4ZM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3ZM6 11.500a6 6 0 0 0 12 0M12 17.500V21"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V5M5.500 11.500 12 5l6.500 6.500"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  </svg>
+
+  <main id="pair" class="pair" hidden>
+    <img src="logo.svg" alt="" width="96" height="96">
+    <h1>Pair this phone with your PC</h1>
+    <p>Start Eris on your PC and type the 8 numbers it shows.</p>
+    <form id="pair-form">
+      <label for="code">Pairing code</label>
+      <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000" required>
+      <p id="pair-error" class="error" role="alert"></p>
+      <button class="primary">Pair phone</button>
+    </form>
+  </main>
+
+  <div id="app" class="app" hidden>
+    <dialog id="chats" class="chats" aria-labelledby="chats-title">
+      <header>
+        <h2 id="chats-title">Chats</h2>
+        <button id="close-chats" class="icon" aria-label="Close chats"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <button id="new-chat" class="new"><svg><use href="#i-plus"/></svg>New chat</button>
+      <ul id="chat-list"></ul>
+      <footer>
+        <button id="alerts" class="quiet">Turn on notifications</button>
+        <p id="alerts-note" role="status"></p>
+      </footer>
+    </dialog>
+
+    <section class="room" aria-label="Chat">
+      <header class="bar">
+        <button id="open-chats" class="icon" aria-label="Open chats"><svg><use href="#i-menu"/></svg></button>
+        <div class="heading">
+          <h1 id="title">New chat</h1>
+          <p id="status" role="status">Connecting</p>
+        </div>
+        <button id="speak" class="icon" aria-label="Read replies aloud" aria-pressed="false"><svg><use href="#i-sound"/></svg></button>
+      </header>
+
+      <div id="scroll" class="scroll" tabindex="0" aria-label="Conversation">
+        <div id="empty" class="empty">
+          <img src="logo.svg" alt="" width="72" height="72">
+          <h2>What should your PC do next?</h2>
+          <p>Claude works on your PC with your files. If it needs a yes from you, this screen turns gold.</p>
+        </div>
+        <div id="log" class="log"></div>
+      </div>
+
+      <div class="dock">
+        <button id="latest" class="latest" hidden><svg><use href="#i-down"/></svg>Latest</button>
+        <p id="problem" class="problem" role="alert" hidden></p>
+        <form id="composer" class="composer">
+          <label for="text" class="sr">Message</label>
+          <textarea id="text" rows="1" placeholder="Message Claude"></textarea>
+          <button type="button" id="mic" class="icon" aria-label="Speak your message" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>
+          <button type="button" id="stop" class="icon stop" aria-label="Stop this task" hidden><svg><use href="#i-stop"/></svg></button>
+          <button id="send" class="icon send" aria-label="Send"><svg><use href="#i-send"/></svg></button>
+        </form>
+        <div id="turn"></div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>
