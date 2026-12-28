@@ -4,7 +4,7 @@
 
 Use Claude Code on your own PC from your own phone, on any internet connection.
 
-Send prompts, watch replies arrive, approve or deny actions, answer questions, stop a task, speak instead of typing, hear replies, and see pictures and clips in the chat. When Claude needs you, the screen turns gold.
+Send prompts, watch replies arrive, approve or deny actions, answer questions, stop a task, speak instead of typing, hear replies, and see pictures and clips in the chat. When Claude needs you, the screen turns violet.
 
 ## How it works
 

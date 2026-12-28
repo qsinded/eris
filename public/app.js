@@ -122,7 +122,7 @@ function draw(item) {
 const nearEnd = () => $('scroll').scrollHeight - $('scroll').scrollTop - $('scroll').clientHeight < 120;
 const toEnd = () => ($('scroll').scrollTop = $('scroll').scrollHeight);
 let follow = true;
-// Keeps the newest message in view when replies grow, pictures load or the gold sheet opens.
+// Keeps the newest message in view when replies grow, pictures load or the violet sheet opens.
 new ResizeObserver(() => {
   if (follow) toEnd();
   $('latest').hidden = nearEnd();
@@ -181,7 +181,7 @@ function drawAll() {
   $('latest').hidden = true;
 }
 
-/* ---------- Gold: your turn ---------- */
+/* ---------- Violet: your turn ---------- */
 
 function drawTurn() {
   const card = chat.pending[0];
