@@ -24,11 +24,12 @@ self.addEventListener('fetch', (e) => {
 });
 
 self.addEventListener('push', (e) => {
-  const { title, body, chat } = e.data.json();
+  const { title, body, chat, clip } = e.data.json();
   e.waitUntil(
     self.clients.matchAll({ type: 'window' }).then((open) => {
-      if (open.some((c) => c.visibilityState === 'visible')) return;
-      return self.registration.showNotification(title, { body, tag: chat, renotify: true, icon: 'icon-192.png', badge: 'badge.png', data: chat });
+      // Only chats show their own news on screen; a clip alert has no chat.
+      if (chat && open.some((c) => c.visibilityState === 'visible')) return;
+      return self.registration.showNotification(title, { body, tag: chat ?? body, renotify: true, icon: 'icon-192.png', badge: 'badge.png', data: chat ?? `clip:${encodeURIComponent(clip)}` });
     }),
   );
 });

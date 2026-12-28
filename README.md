@@ -23,7 +23,9 @@ You need Windows, [Node 20+](https://nodejs.org), [Claude Code](https://code.cla
 3. Type the 8-number pairing code.
 4. In Chrome's menu, choose **Add to Home screen**. Open Eris from there, then **Chats → Turn on notifications**.
 
-Set `ERIS_CWD` to choose the folder Claude Code works in. Chats belong to that folder.
+Set `ERIS_CWD` to choose the folder Claude Code works in. Chats belong to that folder. Set `ERIS_CLIPS` to choose the folder where a new mp4 sends a notification; tap it to watch the clip. **Chats → Clips** shows every finished clip in it by folder, with titles from its `POSTS.md`.
+
+Claude works in auto mode: everyday reading, writing and running goes ahead by itself, and Claude Code's safety check asks about or blocks risky actions.
 
 ## Safety
 

@@ -83,11 +83,14 @@ function media(path) {
     : /\.(mp3|wav|m4a)$/i.test(path)
       ? el('audio', { src, controls: true, preload: 'none' })
       : el('img', { src, alt: name, loading: 'lazy' });
+  const save = el('a', { href: src, download: name, textContent: 'Save to phone' });
+  save.setAttribute('aria-label', `Save ${name} to phone`);
   view.onerror = () => {
     view.remove();
+    save.remove();
     caption.textContent = `${name} couldn't be opened. It may have been moved or deleted.`;
   };
-  return el('figure', { className: 'media' }, view, caption);
+  return el('figure', { className: 'media' }, view, caption, save);
 }
 
 const fieldList = (fields) =>
@@ -518,11 +521,96 @@ function placeChats() {
   if (wide.matches) $('chats').open = true; // show() would steal the focus
 }
 
+// A tapped clip notification carries `clip:` and the file instead of a chat id.
+function openClip(target) {
+  if (!target.startsWith('clip:')) return false;
+  showClip('Clip done', { path: decodeURIComponent(target.slice(5)) });
+  return true;
+}
+function showClip(heading, clip) {
+  $('clip-title').textContent = heading;
+  $('clip-view').replaceChildren(
+    media(clip.path),
+    ...[
+      clip.blocked && el('p', { className: 'blocked', textContent: 'Your notes say: do not post' }),
+      clip.title && el('p', {}, el('strong', { textContent: clip.title })),
+      clip.description && el('p', { textContent: clip.description }),
+    ].filter(Boolean),
+  );
+  if (!$('clip').open) $('clip').showModal();
+}
+
+let clips = [];
+let folder = 'All';
+// Only pictures on screen are loaded: a phone can hold just a few videos open at once.
+const thumbs = new IntersectionObserver(
+  (seen) => {
+    for (const { target: v, isIntersecting } of seen) {
+      if (isIntersecting) v.src = v.dataset.src;
+      else if (v.src) {
+        v.removeAttribute('src');
+        v.load();
+      }
+    }
+  },
+  { root: $('clip-list'), rootMargin: '150px' },
+);
+function drawClips() {
+  const folders = ['All', ...new Set(clips.map((c) => c.folder))];
+  if (!folders.includes(folder)) folder = 'All';
+  $('folders').replaceChildren(
+    ...folders.map((name) => {
+      const count = name === 'All' ? clips.length : clips.filter((c) => c.folder === name).length;
+      const b = el('button', { textContent: `${name} ${count}`, onclick: () => ((folder = name), drawClips()) });
+      b.setAttribute('aria-pressed', name === folder);
+      return b;
+    }),
+  );
+  $('folders').querySelector('[aria-pressed=true]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  clearClips();
+  $('clip-list').replaceChildren(
+    ...clips.filter((c) => folder === 'All' || c.folder === folder).map((c) => {
+      const v = el('video', { muted: true, playsInline: true, preload: 'metadata', tabIndex: -1 });
+      v.dataset.src = `/api/file?path=${encodeURIComponent(c.path)}#t=1`;
+      thumbs.observe(v);
+      const note = el('small', { className: c.blocked ? 'blocked' : '', textContent: c.blocked ? 'Do not post' : `${c.folder}, ${ago(c.at)}` });
+      return el('li', {}, el('button', { onclick: () => showClip(c.folder, c) }, v, el('strong', { textContent: c.title ?? c.name.replace(/\.mp4$/i, '') }), note));
+    }),
+  );
+  $('clip-list').scrollTop = 0;
+}
+function clearClips() {
+  thumbs.disconnect();
+  for (const v of $('clip-list').querySelectorAll('video[src]')) {
+    v.removeAttribute('src');
+    v.load();
+  }
+  $('clip-list').replaceChildren();
+}
+$('open-library').onclick = async () => {
+  if (!wide.matches) $('chats').close();
+  $('library').showModal();
+  $('library-note').textContent = clips.length ? '' : 'Loading your clips';
+  try {
+    clips = await api('/api/clips');
+    if (!$('library').open) return;
+    drawClips();
+    $('library-note').textContent = clips.length ? '' : 'No finished clips yet. New ones from your PC show up here.';
+  } catch (e) {
+    $('library-note').textContent = e.message;
+  }
+};
+$('close-library').onclick = () => $('library').close();
+$('library').onclose = clearClips;
+$('close-clip').onclick = () => $('clip').close();
+$('clip').onclose = () => $('clip-view').replaceChildren(); // also stops the sound
+
 function showApp() {
   $('pair').hidden = true;
   $('app').hidden = false;
   placeChats();
-  chat.id = wanted = location.hash.slice(1) || null;
+  const at = location.hash.slice(1);
+  chat.id = wanted = openClip(at) ? null : at || null;
   connect();
   showAlerts();
 }
@@ -561,5 +649,7 @@ document.onvisibilitychange = () => {
 };
 
 navigator.serviceWorker?.register('sw.js');
-navigator.serviceWorker?.addEventListener('message', (e) => e.data.open && pick(e.data.open));
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data.open && !openClip(e.data.open)) pick(e.data.open);
+});
 start();

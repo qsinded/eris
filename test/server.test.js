@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { createAuth } from '../lib/auth.js';
 import { createChats } from '../lib/chats.js';
+import { createClipCheck, listClips } from '../lib/clips.js';
 import { addMessage, fields, toolTitle } from '../lib/items.js';
 import { createApp } from '../server.js';
 
@@ -96,7 +97,7 @@ for (const [allow, expected] of [[true, 'allow'], [false, 'deny'], ['yes', 'deny
     assert.throws(() => chats.answer(id, 'r1', { allow: true }), /no longer waiting/);
     await until(() => events.some((e) => e.type === 'running' && !e.running));
     assert.equal(sdk.log[1].behavior, expected);
-    assert.equal(sdk.log[0].permissionMode, 'default');
+    assert.equal(sdk.log[0].permissionMode, 'auto');
     assert.equal(sdk.log[0].env.ANTHROPIC_API_KEY, undefined);
   });
 }
@@ -228,6 +229,50 @@ test('a paired phone can list chats and open media, with ranges, and nothing els
 test('media paths in replies are found once, in Windows form', async () => {
   const { heard, mediaPaths, spoken } = await import('../public/text.js');
   assert.deepEqual(mediaPaths('Saved `C:\\My Clips\\a b.mp4` and /c/Users/x/p.png, again C:/My Clips/a b.mp4. Not https://x.com/c/y.png'), ['C:\\My Clips\\a b.mp4', 'C:\\Users\\x\\p.png']);
+  assert.deepEqual(mediaPaths('Look (C:\\a\\done clips(claude)\\x.mp4) here'), ['C:\\a\\done clips(claude)\\x.mp4']);
   assert.deepEqual(spoken('**Done.** See [this](http://x.y).\n```\ncode\n```'), ['Done.', 'See this.', 'Code is on the screen.']);
   assert.equal(heard(' open aries, Aries and eris but not varieties '), 'open Eris, Eris and Eris but not varieties');
+});
+
+test('a new clip is reported once, when it has stopped growing', () => {
+  const root = path.join(dir, 'clips');
+  for (const d of ['Fortnite', 'Roblox', 'old versions', 'noisy']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  const put = (f, text) => fs.writeFileSync(path.join(root, f), text);
+  put('Fortnite/old.mp4', '1');
+  const sent = [];
+  const check = createClipCheck(root, (m) => sent.push(m.body));
+  put('Fortnite/new.mp4', '1');
+  check();
+  put('Fortnite/new.mp4', '12');
+  check();
+  assert.deepEqual(sent, []);
+  check();
+  check();
+  assert.deepEqual(sent, ['new.mp4 is ready in Fortnite. Tap to watch.']);
+  fs.renameSync(path.join(root, 'Fortnite/new.mp4'), path.join(root, 'Roblox/new.mp4'));
+  put('old versions/x.mp4', '1');
+  put('noisy/y.mp4', '1');
+  put('Roblox/SAMPLE_do_not_post_yet.mp4', '1');
+  check();
+  check();
+  assert.equal(sent.length, 1);
+});
+
+test('clips are listed newest first with their own notes, without old versions', () => {
+  const root = path.join(dir, 'library');
+  for (const d of ['Roblox', 'Movies/robot', 'old versions']) fs.mkdirSync(path.join(root, d), { recursive: true });
+  const put = (f, text, at) => {
+    fs.writeFileSync(path.join(root, f), text);
+    if (at) fs.utimesSync(path.join(root, f), at, at);
+  };
+  put('Roblox/clip_1.mp4', '1', 100);
+  put('Roblox/clip_2.mp4', '1', 300);
+  put('Movies/robot/clip_1.mp4', '1', 200);
+  put('old versions/clip_1.mp4', '1', 400);
+  put('POSTS.md', '# x\r\n## clip_1.mp4 (20 s)\r\nTitle: Egg\r\nDescription: Fly\r\n\r\n## Roblox/clip_2.mp4 (9 s) - DO NOT POST: spoils it\r\nTitle: Pull\r\n');
+  put('Movies/robot/POSTS.md', '## clip_1.mp4\n**Title:**\n```\nRobot\n```\n**Description:**\n```\nOne\nTwo\n```\n');
+  assert.deepEqual(
+    listClips(root).map((c) => [c.folder, c.name, c.title, c.description, c.blocked]),
+    [['Roblox', 'clip_2.mp4', 'Pull', undefined, true], ['Movies', 'clip_1.mp4', 'Robot', 'One\nTwo', false], ['Roblox', 'clip_1.mp4', 'Egg', 'Fly', false]],
+  );
 });

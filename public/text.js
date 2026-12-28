@@ -1,4 +1,4 @@
-const MEDIA = /(?:\b([A-Za-z]):[\\/]|(?<![\w/.:])\/([a-z])\/)([^\n"'<>|?*`:()]+?\.(png|jpe?g|gif|webp|mp4|webm|mov|mp3|wav|m4a))\b/gi;
+const MEDIA = /(?:\b([A-Za-z]):[\\/]|(?<![\w/.:])\/([a-z])\/)((?:[^\n"'<>|?*`:()]|\([^\n"'<>|?*`:()]*\))+?\.(png|jpe?g|gif|webp|mp4|webm|mov|mp3|wav|m4a))\b/gi;
 
 /** Windows paths of pictures, clips and sounds mentioned in a reply, without repeats. */
 export const mediaPaths = (text) => [

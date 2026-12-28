@@ -20,6 +20,7 @@
     <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-clips" viewBox="0 0 24 24"><path d="M7 3.500h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM10.500 9v6l4.500-3-4.500-3Z"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   </svg>
 
@@ -42,11 +43,30 @@
         <button id="close-chats" class="icon" aria-label="Close chats"><svg><use href="#i-close"/></svg></button>
       </header>
       <button id="new-chat" class="new"><svg><use href="#i-plus"/></svg>New chat</button>
+      <button id="open-library" class="new second"><svg><use href="#i-clips"/></svg>Clips</button>
       <ul id="chat-list"></ul>
       <footer>
         <button id="alerts" class="quiet">Turn on notifications</button>
         <p id="alerts-note" role="status"></p>
       </footer>
+    </dialog>
+
+    <dialog id="library" class="library" aria-labelledby="library-title">
+      <header>
+        <h2 id="library-title">Clips</h2>
+        <button id="close-library" class="icon" aria-label="Close clips"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <div id="folders" class="folders" role="group" aria-label="Show clips from"></div>
+      <p id="library-note" role="status"></p>
+      <ul id="clip-list"></ul>
+    </dialog>
+
+    <dialog id="clip" class="clip" aria-labelledby="clip-title">
+      <header>
+        <h2 id="clip-title">Clip done</h2>
+        <button id="close-clip" class="icon" aria-label="Close clip"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <div id="clip-view"></div>
     </dialog>
 
     <section class="room" aria-label="Chat">

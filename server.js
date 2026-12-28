@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createAuth } from './lib/auth.js';
 import { createChats, UserError } from './lib/chats.js';
+import { createClipCheck, listClips } from './lib/clips.js';
 import { createPush } from './lib/push.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -74,7 +75,7 @@ function sendFile(req, res, file, type) {
   pipeline(fs.createReadStream(file, { start, end }), res, () => {});
 }
 
-export function createApp({ sdk, dir, cwd }) {
+export function createApp({ sdk, dir, cwd, clips: clipsDir }) {
   const auth = createAuth(path.join(dir, 'phones.json'));
   const push = createPush(dir);
   const streams = new Set();
@@ -92,6 +93,7 @@ export function createApp({ sdk, dir, cwd }) {
   const api = {
     'GET /api/hello': () => ({}),
     'GET /api/chats': () => chats.list(),
+    'GET /api/clips': () => (clipsDir ? listClips(clipsDir) : []),
     'GET /api/chat': (_, url) => chats.open(url.searchParams.get('id')),
     'GET /api/push-key': () => ({ key: push.publicKey }),
     'POST /api/push': (b) => {
@@ -168,16 +170,33 @@ export function createApp({ sdk, dir, cwd }) {
       res.end(JSON.stringify({ error: status === 500 ? 'Something went wrong on the PC. Check the Eris window there.' : e.message }));
     });
   });
-  return { server, auth };
+  return { server, auth, push };
+}
+
+function watchClips(root, push) {
+  try {
+    const check = createClipCheck(root, (message) => void push.send(message));
+    setInterval(() => {
+      try {
+        check();
+      } catch (e) {
+        console.error('Clips not checked:', e.message);
+      }
+    }, 15_000);
+    console.log(`Clip alerts:   ${root}`);
+  } catch (e) {
+    console.error('Clip alerts are off:', e.message);
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.ERIS_PORT ?? 4777);
   const cwd = process.env.ERIS_CWD ?? os.homedir();
-  const { server, auth } = createApp({
+  const { server, auth, push } = createApp({
     sdk: await import('@anthropic-ai/claude-agent-sdk'),
     dir: process.env.ERIS_DIR ?? path.join(os.homedir(), '.eris'),
     cwd,
+    clips: process.env.ERIS_CLIPS,
   });
   server.on('error', (e) => {
     console.error(e.code === 'EADDRINUSE' ? 'Eris is already running on this PC.' : e.message);
@@ -186,6 +205,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   server.listen(port, '127.0.0.1', () => {
     console.log(`\nEris is running for ${cwd}`);
     console.log(`On this PC:    http://localhost:${port}`);
+    if (process.env.ERIS_CLIPS) watchClips(process.env.ERIS_CLIPS, push);
     console.log(`Pairing code:  ${auth.newCode().replace(/(....)/, '$1 ')}   (one use, 10 minutes)\n`);
   });
 }
