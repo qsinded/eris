@@ -12,7 +12,7 @@ Send prompts, watch replies arrive, approve or deny actions, answer questions, s
 phone  --private Tailscale network-->  your PC: Eris  -->  Claude Code
 ```
 
-Claude runs on the PC with your files. The phone only shows the chat. The PC must be on with the Eris window open.
+Claude runs on the PC with your files. The phone only shows the chat. The PC must be on, awake and running Eris.
 
 ## Set up
 
@@ -23,6 +23,22 @@ You need Windows, [Node 20+](https://nodejs.org), [Claude Code](https://code.cla
 3. Type the 8-number pairing code.
 4. In Chrome's menu, choose **Add to Home screen**. Open Eris from there, then **Chats → Turn on notifications**.
 
+### Run it in the tray
+
+After the first setup, close the Eris window and run Eris without one:
+
+1. Make a shortcut with this target, using the path to your own copy:
+
+   ```
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "C:\path\to\eris\tray.ps1"
+   ```
+
+2. To start Eris when you sign in to Windows, press `Win + R`, type `shell:startup`, and put the shortcut in that folder.
+
+The Eris icon is next to the clock, maybe behind the **^** arrow. Click it to open Eris on the PC. Right-click it to restart Eris and show a new pairing code, see the log, or quit. Restarting or quitting also stops any chat Eris is working on.
+
+### Settings
+
 Set `ERIS_CWD` to choose the folder Claude Code works in. Chats belong to that folder. Set `ERIS_CLIPS` to choose the folder where a new mp4 sends a notification; tap it to watch the clip. **Chats → Clips** shows every finished clip in it by folder, with titles from its `POSTS.md`.
 
 Claude works in auto mode: everyday reading, writing and running goes ahead by itself, and Claude Code's safety check asks about or blocks risky actions.
@@ -31,9 +47,9 @@ Claude works in auto mode: everyday reading, writing and running goes ahead by i
 
 - Eris listens only on the PC itself. Tailscale carries it privately to your devices. **Never use Tailscale Funnel with it.**
 - A paired phone can do anything Claude Code can do on the PC. Lock your phone.
-- Lost the phone? Close Eris, delete `.eris\phones.json` in your user folder, and remove the phone in Tailscale.
+- Lost the phone? Quit Eris, delete `.eris\phones.json` in your user folder, and remove the phone in Tailscale.
 - An action you don't answer never runs. Rules you already allowed in Claude Code's own settings still run without asking.
-- Pairing data stays in `.eris` in your user folder, never in this repo.
+- Pairing data and the tray's log stay in `.eris` in your user folder, never in this repo.
 - Speaking uses Chrome, which may send your voice to Google to turn it into text.
 
 Eris uses the Claude Code sign-in on the PC and is meant for one person's own use. Anthropic doesn't allow offering Claude sign-in inside products for other people, so to build on this for others, use an API key.
