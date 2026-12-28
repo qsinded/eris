@@ -21,4 +21,5 @@ Black and white, with two colors that each have one job (owner's choice, 2026-12
 - **Signature move:** a black sheet with a dark violet border (`#6a45c9`) rises in place of the message box, with everything that will run on it and a violet Allow button. Its buttons ignore taps for the first 0.7 seconds.
 - **Approvals:** headings state the plain action. Claude's own description is shown as a field, never as the heading.
 - **Words:** plain and short. Errors say what happened and what to do.
-- **Logo:** `public/logo.svg`, drawn by hand in code. The PNG icons are rendered from it.
+- **Logo:** Moon buddy, a small white planet with a face and a violet moon. `public/logo.svg`, drawn by hand in code. The PNG icons are rendered from it.
+- **Face:** in the chat header, the same character shows what is going on. Working: small eyes that look around. Your turn: wide eyes. Done: happy eyes for 5 seconds. PC out of reach: closed eyes and a gray moon. The status text always says it in words too.

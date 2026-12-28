@@ -23,7 +23,7 @@ Claude runs on the owner's own PC, with their own files and tools, over a privat
 - The PC must be on. No public address. No answer means an action does not run.
 
 ## Brand Commitments
-Name: Eris. Black and white with a touch of violet and light blue. Logo: a violet apple shaped like a chat bubble.
+Name: Eris. Black and white with a touch of violet and light blue. Logo: Moon buddy, a small white planet with a face and a violet moon.
 
 ## Product Principles
 1. What needs the owner is unmistakable.

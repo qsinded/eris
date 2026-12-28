@@ -157,6 +157,20 @@ function drawPartial() {
   });
 }
 
+// Eris looks happy for a moment after a finished reply, but not after an error or a stop.
+let happy = false;
+let happyTimer;
+function cheer() {
+  if (chat.items.at(-1)?.role !== 'claude') return;
+  happy = true;
+  clearTimeout(happyTimer);
+  happyTimer = setTimeout(() => {
+    happy = false;
+    drawStatus();
+  }, 5000);
+}
+$('empty').prepend(Object.assign($('face').cloneNode(true), { id: '' }));
+
 function drawStatus() {
   const [state, text] = !online
     ? ['offline', "Can't reach your PC"]
@@ -168,6 +182,7 @@ function drawStatus() {
           ? ['working', 'Still running something in the background']
           : ['ready', 'Ready'];
   $('status').dataset.state = state;
+  $('app').dataset.state = happy && state === 'ready' ? 'done' : state;
   if ($('status').textContent !== text) $('status').textContent = text;
   $('stop').hidden = !chat.running && !chat.background;
   $('empty').hidden = chat.items.length > 0 || chat.running;
@@ -292,6 +307,7 @@ async function load(id) {
     const next = id ? await api(`/api/chat?id=${encodeURIComponent(id)}`) : structuredClone(EMPTY);
     if (mine !== loadNo) return;
     chat = next;
+    happy = false;
     history.replaceState(null, '', id ? `#${id}` : '/');
     drawAll();
   } finally {
@@ -359,7 +375,10 @@ function onEvent(e) {
   if (e.type === 'settled') chat.pending = chat.pending.filter((p) => p.requestId !== e.requestId);
   if (e.type === 'background') chat.background = e.count;
   if (e.type === 'running') {
-    if (chat.running && !e.running) readAloud();
+    if (chat.running && !e.running) {
+      readAloud();
+      cheer();
+    }
     chat.running = e.running;
   }
   drawStatus();

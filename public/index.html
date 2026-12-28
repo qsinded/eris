@@ -36,7 +36,7 @@
     </form>
   </main>
 
-  <div id="app" class="app" hidden>
+  <div id="app" class="app" data-state="offline" hidden>
     <dialog id="chats" class="chats" aria-labelledby="chats-title">
       <header>
         <h2 id="chats-title">Chats</h2>
@@ -72,6 +72,12 @@
     <section class="room" aria-label="Chat">
       <header class="bar">
         <button id="open-chats" class="icon" aria-label="Open chats"><svg><use href="#i-menu"/></svg></button>
+        <svg id="face" class="face" viewBox="5 2 57 57" aria-hidden="true">
+          <circle class="head" cx="30" cy="35" r="23"/>
+          <circle class="moon" cx="51" cy="13" r="10.500"/>
+          <g class="eyes"><rect x="20.750" y="30" width="6.500" height="14" rx="3.250"/><rect x="34.750" y="30" width="6.500" height="14" rx="3.250"/></g>
+          <path class="happy" d="M18.500 39.500q5-8 10 0M32.500 39.500q5-8 10 0"/>
+        </svg>
         <div class="heading">
           <h1 id="title">New chat</h1>
           <p id="status" role="status">Connecting</p>
@@ -81,7 +87,6 @@
 
       <div id="scroll" class="scroll" tabindex="0" aria-label="Conversation">
         <div id="empty" class="empty">
-          <img src="logo.svg" alt="" width="72" height="72">
           <h2>What should your PC do next?</h2>
           <p>Claude works on your PC with your files. If it needs a yes from you, a panel with a violet border opens here.</p>
         </div>

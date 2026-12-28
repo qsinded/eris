@@ -56,6 +56,23 @@ svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-wi
 .room { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bar { display: flex; align-items: center; gap: .25rem; padding: max(.375rem, env(safe-area-inset-top)) .5rem .375rem; border-bottom: 1px solid var(--line); }
 .heading { flex: 1; min-width: 0; }
+
+/* Eris itself. Its face follows data-state on #app: ready, working, waiting, done, offline. */
+.face { width: 2.5rem; height: 2.5rem; margin-right: .375rem; stroke: none; }
+.empty .face { width: 5.5rem; height: 5.5rem; }
+.face .head { fill: var(--text); }
+.face .moon { fill: #a284ff; stroke: var(--ground); stroke-width: 4; transition: fill .3s; }
+.face .eyes rect { fill: var(--ground); transform-box: fill-box; transform-origin: center; transition: transform .3s var(--ease); }
+.face .happy { display: none; stroke: var(--ground); stroke-width: 5; }
+[data-state=working] .face .eyes rect { transform: translateY(-3px) scale(1.1, .5); }
+[data-state=working] .face .eyes { animation: look 3s ease-in-out infinite; }
+[data-state=waiting] .face .eyes rect { transform: scale(1.3); }
+[data-state=done] .face .eyes { display: none; }
+[data-state=done] .face .happy { display: inline; }
+[data-state=offline] .face .eyes rect { transform: translateY(3px) scale(1.5, .28); }
+[data-state=offline] .face .moon { fill: var(--line); }
+@keyframes look { 0%, 40%, 100% { transform: translateX(-3px); } 50%, 90% { transform: translateX(4px); } }
+
 .heading h1 { font-size: 1.0625rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .heading p { font-size: .875rem; line-height: 1.3; color: var(--soft); }
 .heading p[data-state=working] { color: var(--blue); }

@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Eris">
-  <path fill="#a284ff" d="M32 21C26 14 8 15 8 33c0 8 3 14.500 7.500 18.800L12 61.500l12.500-5c3 1 5-.5 7.500-.5 3.500 0 6 2 10 1C51 54.500 56 43 56 33c0-18-18-19-24-12Z"/>
-  <path fill="#8fd3ff" d="M33 16.500C32.500 8 38 3 47 3c.5 8.500-5 13.500-14 13.500Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2.75 -4.75 72 72" role="img" aria-label="Eris">
+  <rect x="-2.75" y="-4.75" width="72" height="72" rx="17" fill="#09090b"/>
+  <circle cx="30" cy="35" r="23" fill="#fafafa"/>
+  <circle cx="51" cy="13" r="10.500" fill="#a284ff" stroke="#09090b" stroke-width="4"/>
+  <path d="M24 33.250v7.500M38 33.250v7.500" stroke="#09090b" stroke-width="6.500" stroke-linecap="round"/>
 </svg>
