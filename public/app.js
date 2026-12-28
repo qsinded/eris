@@ -1,5 +1,6 @@
 import { marked } from '/vendor/marked.js';
 import DOMPurify from '/vendor/purify.js';
+import { dictate } from './mic.js';
 import { mediaPaths, spoken } from './text.js';
 
 const $ = (id) => document.getElementById(id);
@@ -408,10 +409,7 @@ let draft; // keeps its ids on a retry, so the PC can tell it is the same messag
 const send = attempt(async () => {
   const text = $('text').value.trim();
   if (!text) return;
-  if (listening) {
-    listening.onresult = null;
-    listening.abort();
-  }
+  listening?.cancel();
   const from = chat.id;
   if (draft?.text !== text || draft.from !== from) draft = { from, text, id: from ?? crypto.randomUUID(), messageId: crypto.randomUUID() };
   const { id, messageId } = draft;
@@ -447,22 +445,23 @@ $('mic').onclick = () => {
   if (listening) return listening.stop();
   problem();
   speechSynthesis?.cancel();
-  const before = $('text').value.trim();
-  listening = new Recognition();
-  listening.lang = navigator.language;
-  listening.interimResults = true;
-  listening.onresult = (e) => {
-    $('text').value = [before, ...[...e.results].map((r) => r[0].transcript.trim())].filter(Boolean).join(' ');
-  };
-  listening.onerror = (e) => {
-    if (e.error === 'not-allowed') problem('Eris needs the microphone. Allow it in this app’s settings on your phone.');
-    else if (e.error === 'network') problem('Your phone couldn’t turn that into text. Check its internet and try again.');
-  };
-  listening.onend = () => {
-    listening = null;
-    $('mic').setAttribute('aria-pressed', 'false');
-  };
-  listening.start();
+  const rec = new Recognition();
+  rec.lang = navigator.language;
+  // A dark screen would end the listening while you think.
+  const awake = navigator.wakeLock?.request('screen').catch(() => {});
+  listening = dictate(rec, {
+    read: () => $('text').value,
+    write: (text) => ($('text').value = text),
+    visible: () => !document.hidden,
+    done: (error) => {
+      listening = null;
+      $('mic').setAttribute('aria-pressed', 'false');
+      awake?.then((lock) => lock?.release());
+      if (error === 'not-allowed') problem('Eris needs the microphone. Allow it in this app’s settings on your phone.');
+      else if (error === 'network') problem('Your phone couldn’t turn that into text. Check its internet and try again.');
+      else if (error) problem('Your phone turned the microphone off. Tap the mic to go on.');
+    },
+  });
   $('mic').setAttribute('aria-pressed', 'true');
 };
 
@@ -471,7 +470,7 @@ const showAloud = () => $('speak').setAttribute('aria-pressed', aloud);
 const say = (s) => speechSynthesis.speak(new SpeechSynthesisUtterance(s));
 function readAloud() {
   const last = chat.items.findLast((i) => i.role === 'claude');
-  if (aloud && last) spoken(last.text).forEach(say);
+  if (aloud && last && !listening) spoken(last.text).forEach(say);
 }
 $('speak').hidden = !('speechSynthesis' in window);
 $('speak').onclick = () => {

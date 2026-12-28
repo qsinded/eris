@@ -5,6 +5,10 @@ export const mediaPaths = (text) => [
   ...new Set([...text.matchAll(MEDIA)].map((m) => `${(m[1] ?? m[2]).toUpperCase()}:\\${m[3].replace(/[\\/]+/g, '\\')}`)),
 ];
 
+/** Speech as text, with the app's name put right: phones hear "Eris" as "Aries". */
+// shortcut: the star sign Aries also becomes Eris when spoken, type it if you ever need it
+export const heard = (text) => text.trim().replace(/\b(aries|eris)\b/gi, 'Eris');
+
 /** A reply as it should be read aloud, in pieces short enough for the phone's voice. */
 export const spoken = (text) =>
   text

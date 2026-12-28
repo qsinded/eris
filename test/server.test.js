@@ -226,7 +226,8 @@ test('a paired phone can list chats and open media, with ranges, and nothing els
 });
 
 test('media paths in replies are found once, in Windows form', async () => {
-  const { mediaPaths, spoken } = await import('../public/text.js');
+  const { heard, mediaPaths, spoken } = await import('../public/text.js');
   assert.deepEqual(mediaPaths('Saved `C:\\My Clips\\a b.mp4` and /c/Users/x/p.png, again C:/My Clips/a b.mp4. Not https://x.com/c/y.png'), ['C:\\My Clips\\a b.mp4', 'C:\\Users\\x\\p.png']);
   assert.deepEqual(spoken('**Done.** See [this](http://x.y).\n```\ncode\n```'), ['Done.', 'See this.', 'Code is on the screen.']);
+  assert.equal(heard(' open aries, Aries and eris but not varieties '), 'open Eris, Eris and Eris but not varieties');
 });
