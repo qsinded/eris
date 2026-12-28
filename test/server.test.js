@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -7,6 +8,7 @@ import { after, before, test } from 'node:test';
 import { createAuth } from '../lib/auth.js';
 import { createChats } from '../lib/chats.js';
 import { createClipCheck, listClips } from '../lib/clips.js';
+import { createDesktop } from '../lib/desktop.js';
 import { addMessage, fields, toolTitle } from '../lib/items.js';
 import { createApp } from '../server.js';
 
@@ -275,4 +277,29 @@ test('clips are listed newest first with their own notes, without old versions',
     listClips(root).map((c) => [c.folder, c.name, c.title, c.description, c.blocked]),
     [['Roblox', 'clip_2.mp4', 'Pull', undefined, true], ['Movies', 'clip_1.mp4', 'Robot', 'One\nTwo', false], ['Roblox', 'clip_1.mp4', 'Egg', 'Fly', false]],
   );
+});
+
+test('the desktop sends only new pictures, stops when nobody looks, and says when it fails', async () => {
+  const runs = [];
+  const start = () => {
+    const run = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), kill: () => (run.killed = true) });
+    runs.push(run);
+    return run;
+  };
+  const frame = createDesktop({ start, wait: 30, idle: 80 });
+  const jpeg = (n) => Buffer.from([0xff, 0xd8, n, 0xff, 0xd9]);
+
+  const first = frame(0);
+  runs[0].stdout.emit('data', jpeg(1).subarray(0, 4)); // cut in the middle of the end mark
+  runs[0].stdout.emit('data', Buffer.concat([jpeg(1).subarray(4), jpeg(2)]));
+  const got = await first;
+  assert.deepEqual(got.jpeg, jpeg(2));
+  assert.equal(await frame(got.n), null);
+  assert.equal(runs.length, 1);
+
+  await until(() => runs[0].killed);
+  const again = frame(got.n);
+  assert.equal(runs.length, 2);
+  runs[1].emit('exit', 1);
+  await assert.rejects(again, /locked/);
 });

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createAuth } from './lib/auth.js';
 import { createChats, UserError } from './lib/chats.js';
 import { createClipCheck, listClips } from './lib/clips.js';
+import { createDesktop } from './lib/desktop.js';
 import { createPush } from './lib/push.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -75,7 +76,7 @@ function sendFile(req, res, file, type) {
   pipeline(fs.createReadStream(file, { start, end }), res, () => {});
 }
 
-export function createApp({ sdk, dir, cwd, clips: clipsDir }) {
+export function createApp({ sdk, dir, cwd, clips: clipsDir, desktop = createDesktop() }) {
   const auth = createAuth(path.join(dir, 'phones.json'));
   const push = createPush(dir);
   const streams = new Set();
@@ -145,6 +146,12 @@ export function createApp({ sdk, dir, cwd, clips: clipsDir }) {
       streams.add(res);
       res.on('close', () => streams.delete(res));
       return;
+    }
+    if (url.pathname === '/api/desktop' && req.method === 'GET') {
+      const frame = await desktop(Number(url.searchParams.get('after')));
+      res.setHeader('Cache-Control', 'no-store');
+      res.writeHead(frame ? 200 : 204, frame ? { 'Content-Type': 'image/jpeg', 'X-Frame': frame.n } : {});
+      return res.end(frame?.jpeg);
     }
     if (url.pathname === '/api/file' && ['GET', 'HEAD'].includes(req.method)) {
       const file = url.searchParams.get('path') ?? '';

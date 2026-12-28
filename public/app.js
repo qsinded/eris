@@ -624,6 +624,55 @@ $('library').onclose = clearClips;
 $('close-clip').onclick = () => $('clip').close();
 $('clip').onclose = () => $('clip-view').replaceChildren(); // also stops the sound
 
+/* ---------- Desktop ---------- */
+
+// Asks for one picture at a time, so a slow connection skips pictures instead of falling behind.
+async function watchDesktop(signal) {
+  const canvas = $('screen');
+  let after = 0;
+  while (!signal.aborted) {
+    if (document.hidden) {
+      await new Promise((r) => document.addEventListener('visibilitychange', r, { once: true }));
+      continue;
+    }
+    try {
+      const res = await fetch(`/api/desktop?after=${after}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+      if (res.status === 401) {
+        $('desktop').close();
+        return showPair();
+      }
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error);
+      if (res.status === 204) continue;
+      const picture = await createImageBitmap(await res.blob());
+      if (signal.aborted) return picture.close();
+      if (canvas.width !== picture.width || canvas.height !== picture.height) Object.assign(canvas, { width: picture.width, height: picture.height });
+      canvas.getContext('2d').drawImage(picture, 0, 0);
+      picture.close();
+      after = Number(res.headers.get('X-Frame'));
+      canvas.hidden = false;
+      $('desktop-note').textContent = 'Live. You can look, not click.';
+    } catch (e) {
+      if (signal.aborted) return;
+      canvas.hidden = true; // an old picture must not pass for a live one
+      after = 0;
+      const known = e.name === 'Error' && e.message;
+      $('desktop-note').textContent = `${known || "Can't reach your PC."} Trying again.`;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+}
+let watching;
+$('open-desktop').onclick = () => {
+  if (!wide.matches) $('chats').close();
+  $('screen').hidden = true;
+  $('desktop-note').textContent = 'Connecting to your desktop';
+  $('desktop').showModal();
+  watching = new AbortController();
+  watchDesktop(watching.signal);
+};
+$('close-desktop').onclick = () => $('desktop').close();
+$('desktop').onclose = () => watching.abort();
+
 function showApp() {
   $('pair').hidden = true;
   $('app').hidden = false;

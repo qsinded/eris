@@ -37,6 +37,10 @@ After the first setup, close the Eris window and run Eris without one:
 
 The Eris icon is next to the clock, maybe behind the **^** arrow. Click it to open Eris on the PC. Right-click it to restart Eris and show a new pairing code, see the log, or quit. Restarting or quitting also stops any chat Eris is working on.
 
+### See the desktop
+
+**Chats → Desktop** shows the PC's screen live, about 10 pictures a second or fewer on a slow connection. It only shows; it can't click or type. It needs [ffmpeg](https://ffmpeg.org) on the PC and records only while the view is open.
+
 ### Settings
 
 Set `ERIS_CWD` to choose the folder Claude Code works in. Chats belong to that folder. Set `ERIS_CLIPS` to choose the folder where a new mp4 sends a notification; tap it to watch the clip. **Chats → Clips** shows every finished clip in it by folder, with titles from its `POSTS.md`.
@@ -46,7 +50,7 @@ Claude works in auto mode: everyday reading, writing and running goes ahead by i
 ## Safety
 
 - Eris listens only on the PC itself. Tailscale carries it privately to your devices. **Never use Tailscale Funnel with it.**
-- A paired phone can do anything Claude Code can do on the PC. Lock your phone.
+- A paired phone can do anything Claude Code can do on the PC, and can see its screen. Lock your phone.
 - Lost the phone? Quit Eris, delete `.eris\phones.json` in your user folder, and remove the phone in Tailscale.
 - An action you don't answer never runs. Rules you already allowed in Claude Code's own settings still run without asking.
 - Pairing data and the tray's log stay in `.eris` in your user folder, never in this repo.

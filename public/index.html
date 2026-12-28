@@ -21,6 +21,7 @@
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-clips" viewBox="0 0 24 24"><path d="M7 3.500h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2ZM10.500 9v6l4.500-3-4.500-3Z"/></symbol>
+    <symbol id="i-desktop" viewBox="0 0 24 24"><path d="M5 4.500h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM12 16.500v3.500M8 20h8"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   </svg>
 
@@ -44,6 +45,7 @@
       </header>
       <button id="new-chat" class="new"><svg><use href="#i-plus"/></svg>New chat</button>
       <button id="open-library" class="new second"><svg><use href="#i-clips"/></svg>Clips</button>
+      <button id="open-desktop" class="new second"><svg><use href="#i-desktop"/></svg>Desktop</button>
       <ul id="chat-list"></ul>
       <footer>
         <button id="alerts" class="quiet">Turn on notifications</button>
@@ -59,6 +61,15 @@
       <div id="folders" class="folders" role="group" aria-label="Show clips from"></div>
       <p id="library-note" role="status"></p>
       <ul id="clip-list"></ul>
+    </dialog>
+
+    <dialog id="desktop" class="library desktop" aria-labelledby="desktop-title">
+      <header>
+        <h2 id="desktop-title">Desktop</h2>
+        <button id="close-desktop" class="icon" aria-label="Close desktop"><svg><use href="#i-close"/></svg></button>
+      </header>
+      <p id="desktop-note" role="status"></p>
+      <canvas id="screen" role="img" aria-label="Live picture of your PC's desktop" hidden></canvas>
     </dialog>
 
     <dialog id="clip" class="clip" aria-labelledby="clip-title">
