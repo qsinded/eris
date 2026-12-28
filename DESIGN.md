@@ -18,7 +18,7 @@ Black and white, with two colors that each have one job (owner's choice, 2026-12
 - **Type:** Atkinson Hyperlegible Next everywhere. Its Mono only for commands, paths and code.
 - **Shape:** round controls, 1rem to 1.75rem corners, no shadows, no glow.
 - **Touch:** nothing tappable is under 2.75rem. Main actions are at least 3rem and sit at the thumb.
-- **Signature move:** the violet sheet rises in place of the message box, with everything that will run on it. Its buttons ignore taps for the first 0.7 seconds.
+- **Signature move:** a black sheet with a dark violet border (`#6a45c9`) rises in place of the message box, with everything that will run on it and a violet Allow button. Its buttons ignore taps for the first 0.7 seconds.
 - **Approvals:** headings state the plain action. Claude's own description is shown as a field, never as the heading.
 - **Words:** plain and short. Errors say what happened and what to do.
 - **Logo:** `public/logo.svg`, drawn by hand in code. The PNG icons are rendered from it.
