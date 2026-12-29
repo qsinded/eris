@@ -5,6 +5,16 @@ export const mediaPaths = (text) => [
   ...new Set([...text.matchAll(MEDIA)].map((m) => `${(m[1] ?? m[2]).toUpperCase()}:\\${m[3].replace(/[\\/]+/g, '\\')}`)),
 ];
 
+/** A message with the pictures sent with it. Claude opens them from their paths. */
+export const withPictures = (text, files) => [text || 'Look at this and help me.', ...files.map((f) => `[Picture from my phone: ${f}]`)].join('\n');
+
+/** Splits such a message back into its words and its pictures. */
+export const splitPictures = (text) => {
+  const files = [];
+  const words = text.replace(/\n\[Picture from my phone: (.+?\.jpg)\]/g, (_, file) => (files.push(file), ''));
+  return { words, files };
+};
+
 /** Speech as text, with the app's name put right: phones hear "Eris" as "Aries". */
 // shortcut: the star sign Aries also becomes Eris when spoken, type it if you ever need it
 export const heard = (text) => text.trim().replace(/\b(aries|eris)\b/gi, 'Eris');

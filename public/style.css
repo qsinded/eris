@@ -137,8 +137,19 @@ code, pre { font-family: "Atkinson Mono", ui-monospace, monospace; font-size: .9
 .problem { max-width: 44rem; margin: 0 auto .5rem; padding: 0 .5rem; color: var(--red); }
 .composer { max-width: 44rem; margin: 0 auto; display: flex; align-items: end; gap: .125rem; padding: .25rem; border: 1px solid var(--line); border-radius: 1.75rem; background: var(--raised); }
 .composer:focus-within { border-color: var(--blue); }
-.composer textarea { flex: 1; min-width: 0; max-height: 40vh; padding: .75rem .25rem .75rem 1rem; border: 0; outline: 0; background: none; resize: none; field-sizing: content; }
+.composer textarea { flex: 1; min-width: 0; max-height: 40vh; padding: .75rem .25rem; border: 0; outline: 0; background: none; resize: none; field-sizing: content; }
 .composer textarea::placeholder { color: var(--soft); }
+.pictures { max-width: 44rem; margin: 0 auto .5rem; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; }
+.pictures:empty { display: none; }
+.pictures > button { flex: 1; min-height: 3rem; padding: 0 1rem; border-radius: 1rem; background: var(--lifted); font-weight: 600; }
+.pictures li { position: relative; }
+.pictures img { display: block; width: 5.5rem; height: 5.5rem; object-fit: cover; border-radius: .875rem; }
+.pictures .icon { position: absolute; top: 0; right: 0; width: 2.75rem; height: 2.75rem; background: rgb(9 9 11 / .75); color: var(--text); }
+.sent { display: grid; gap: .5rem; justify-items: end; }
+.sent .media { justify-items: end; max-width: 86%; }
+.sent .media img { max-height: 40vh; justify-self: end; }
+/* If the picture is gone, its caption stays and says so. */
+.sent .media img ~ * { display: none; }
 .send { background: var(--action); color: var(--action-ink); }
 .send:hover { background: #dcdce2; color: var(--action-ink); }
 .stop { color: var(--red); }

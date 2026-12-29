@@ -16,6 +16,7 @@
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10H4ZM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3ZM6 11.500a6 6 0 0 0 12 0M12 17.500V21"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4.500 7.500H8L9.500 5h5L16 7.500h3.500a1.500 1.500 0 0 1 1.500 1.500v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18V9a1.500 1.500 0 0 1 1.500-1.500ZM12 10a3.250 3.250 0 1 0 0 6.500 3.250 3.250 0 0 0 0-6.500Z"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 20V5M5.500 11.500 12 5l6.500 6.500"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -107,7 +108,15 @@
       <div class="dock">
         <button id="latest" class="latest" hidden><svg><use href="#i-down"/></svg>Latest</button>
         <p id="problem" class="problem" role="alert" hidden></p>
+        <div id="picture-menu" class="pictures" role="group" aria-label="Add a picture" hidden>
+          <button type="button" id="take-photo">Take a photo</button>
+          <button type="button" id="choose-pictures">Choose pictures</button>
+        </div>
+        <ul id="pictures" class="pictures" aria-label="Pictures to send"></ul>
+        <input type="file" id="camera" accept="image/*" capture="environment" hidden>
+        <input type="file" id="gallery" accept="image/*" multiple hidden>
         <form id="composer" class="composer">
+          <button type="button" id="add-picture" class="icon" aria-label="Add a picture" aria-expanded="false" aria-controls="picture-menu"><svg><use href="#i-camera"/></svg></button>
           <label for="text" class="sr">Message</label>
           <textarea id="text" rows="1" placeholder="Message Claude"></textarea>
           <button type="button" id="mic" class="icon" aria-label="Speak your message" aria-pressed="false"><svg><use href="#i-mic"/></svg></button>

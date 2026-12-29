@@ -1,7 +1,7 @@
 import { marked } from '/vendor/marked.js';
 import DOMPurify from '/vendor/purify.js';
 import { dictate } from './mic.js';
-import { mediaPaths, spoken } from './text.js';
+import { mediaPaths, splitPictures, spoken } from './text.js';
 
 const $ = (id) => document.getElementById(id);
 const wide = matchMedia('(min-width: 56rem)');
@@ -111,6 +111,11 @@ function draw(item) {
     box.append(...mediaPaths(item.text).map(media));
     return box;
   }
+  if (item.role === 'user') {
+    const { words, files } = splitPictures(item.text);
+    const bubble = el('div', { className: 'user', textContent: words });
+    return files.length ? el('div', { className: 'sent' }, ...files.map(media), bubble) : bubble;
+  }
   if (item.role !== 'tool') return el('div', { className: item.role, textContent: item.text });
   const label = { running: 'Working', waiting: 'Waiting for you', done: 'Done', failed: 'Failed', stopped: 'Stopped' }[item.state];
   const box = el(
@@ -186,7 +191,7 @@ function drawStatus() {
   if ($('status').textContent !== text) $('status').textContent = text;
   $('stop').hidden = !chat.running && !chat.background;
   $('empty').hidden = chat.items.length > 0 || chat.running;
-  $('title').textContent = chats.find((c) => c.id === chat.id)?.title ?? chat.items.find((i) => i.role === 'user')?.text ?? 'New chat';
+  $('title').textContent = chats.find((c) => c.id === chat.id)?.title ?? splitPictures(chat.items.find((i) => i.role === 'user')?.text ?? 'New chat').words;
   $('open-chats').classList.toggle('waiting', chats.some((c) => c.waiting && c.id !== chat.id));
   drawTurn();
 }
@@ -204,7 +209,8 @@ function drawAll() {
 
 function drawTurn() {
   const card = chat.pending[0];
-  $('composer').hidden = !!card;
+  $('composer').hidden = $('pictures').hidden = !!card;
+  if (card) showPictureMenu(false);
   const shown = $('turn').firstElementChild;
   if (shown?.dataset.id === card?.requestId) {
     const more = shown?.querySelector('.more');
@@ -327,7 +333,7 @@ async function loadChats() {
       const b = el(
         'button',
         { onclick: () => pick(c.id) },
-        el('strong', { textContent: c.title }),
+        el('strong', { textContent: splitPictures(c.title).words }),
         el('small', { className: state, textContent: c.waiting ? 'Waiting for you' : c.running ? 'Working' : ago(c.at) }),
       );
       b.setAttribute('aria-current', c.id === chat.id);
@@ -430,16 +436,19 @@ let draft; // keeps its ids on a retry, so the PC can tell it is the same messag
 
 const send = attempt(async () => {
   const text = $('text').value.trim();
-  if (!text) return;
+  if (addingPictures) throw new Error('Your picture is still loading. Try again in a moment.');
+  const sending = pictures;
+  if (!text && !sending.length) return;
   listening?.cancel();
   const from = chat.id;
-  if (draft?.text !== text || draft.from !== from) draft = { from, text, id: from ?? crypto.randomUUID(), messageId: crypto.randomUUID() };
+  if (draft?.text !== text || draft.from !== from || draft.pictures !== sending) draft = { from, text, pictures: sending, id: from ?? crypto.randomUUID(), messageId: crypto.randomUUID() };
   const { id, messageId } = draft;
   $('send').disabled = true;
   try {
-    await api('/api/send', { id, text, messageId }, 0);
+    await api('/api/send', { id, text, messageId, pictures: sending.map((p) => p.slice(p.indexOf(',') + 1)) }, 0);
     draft = null;
     if ($('text').value.trim() === text) $('text').value = '';
+    if (pictures === sending) setPictures([]);
     if (!from && chat.id === from) await load(id);
     follow = true;
     toEnd();
@@ -459,6 +468,64 @@ $('text').onkeydown = (e) => {
   }
 };
 $('stop').onclick = attempt(() => api('/api/stop', { id: chat.id }));
+
+/* ---------- Pictures ---------- */
+
+const MAX_PICTURES = 4; // the PC refuses more
+let pictures = []; // JPEG data URLs; replaced, never changed in place, so a retry can tell
+let addingPictures = false;
+
+function showPictureMenu(open) {
+  $('picture-menu').hidden = !open;
+  $('add-picture').setAttribute('aria-expanded', open);
+}
+
+function setPictures(next) {
+  pictures = next;
+  $('pictures').replaceChildren(
+    ...pictures.map((src, i) => {
+      const remove = el('button', { type: 'button', className: 'icon', onclick: () => setPictures(pictures.filter((p) => p !== src)) }, icon('close'));
+      remove.setAttribute('aria-label', `Remove picture ${i + 1}`);
+      return el('li', {}, el('img', { src, alt: `Picture ${i + 1} to send` }), remove);
+    }),
+  );
+}
+
+// Phone photos are far bigger than Claude can use, so they are made smaller before they travel.
+async function shrink(file) {
+  const picture = await createImageBitmap(file).catch(() => {
+    throw new Error(`${file.name} couldn't be opened as a picture.`);
+  });
+  const scale = Math.min(1, 2000 / Math.max(picture.width, picture.height));
+  const canvas = el('canvas', { width: Math.round(picture.width * scale), height: Math.round(picture.height * scale) });
+  const pen = canvas.getContext('2d');
+  pen.fillStyle = '#fff'; // JPEG has no see-through parts; they would turn black
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  picture.close();
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+const addPictures = attempt(async (input) => {
+  const files = [...input.files];
+  input.value = ''; // so the same picture can be picked again
+  showPictureMenu(false);
+  addingPictures = true;
+  try {
+    for (const file of files) {
+      if (pictures.length >= MAX_PICTURES) throw new Error(`You can send ${MAX_PICTURES} pictures at a time.`);
+      const picture = await shrink(file);
+      if (!pictures.includes(picture)) setPictures([...pictures, picture]);
+    }
+  } finally {
+    addingPictures = false;
+  }
+});
+$('add-picture').onclick = () => showPictureMenu($('picture-menu').hidden);
+for (const [button, input] of [['take-photo', 'camera'], ['choose-pictures', 'gallery']]) {
+  $(button).onclick = () => $(input).click();
+  $(input).onchange = () => addPictures($(input));
+}
 
 const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
 let listening;

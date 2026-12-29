@@ -9,6 +9,7 @@ import { createChats, UserError } from './lib/chats.js';
 import { createClipCheck, listClips } from './lib/clips.js';
 import { createDesktop } from './lib/desktop.js';
 import { createPush } from './lib/push.js';
+import { withPictures } from './public/text.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = {
@@ -38,12 +39,14 @@ class HttpError extends Error {
   }
 }
 
-async function readJson(req) {
+const MAX_PICTURES = 4;
+
+async function readJson(req, max = 1e6) {
   let body = '';
   req.setEncoding('utf8');
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 1e6) throw new HttpError(413, 'That message is too long.');
+    if (body.length > max) throw new HttpError(413, 'That message is too long.');
   }
   try {
     const data = JSON.parse(body);
@@ -102,9 +105,21 @@ export function createApp({ sdk, dir, cwd, clips: clipsDir, desktop = createDesk
     },
     'POST /api/send': (b) => {
       const text = typeof b.text === 'string' ? b.text.trim() : '';
-      if (!text) throw new HttpError(400, 'Type a message first.');
+      const pictures = b.pictures ?? [];
+      // The phone sends every picture as a JPEG, and those always start with these letters.
+      if (!Array.isArray(pictures) || pictures.length > MAX_PICTURES || !pictures.every((p) => typeof p === 'string' && p.startsWith('/9j/'))) {
+        throw new HttpError(400, 'Eris could not read those pictures.');
+      }
+      if (!text && !pictures.length) throw new HttpError(400, 'Type a message first.');
       if (!UUID.test(b.id) || !UUID.test(b.messageId)) throw new HttpError(400, 'Eris could not read that request.');
-      return chats.send(b.id, text, b.messageId);
+      const folder = path.join(dir, 'pictures');
+      if (pictures.length) fs.mkdirSync(folder, { recursive: true });
+      const files = pictures.map((p, i) => {
+        const file = path.join(folder, `${b.messageId}-${i + 1}.jpg`);
+        fs.writeFileSync(file, p, 'base64');
+        return file;
+      });
+      return chats.send(b.id, withPictures(text, files), b.messageId);
     },
     'POST /api/stop': (b) => chats.stop(b.id),
     'POST /api/answer': (b) => chats.answer(b.id, b.requestId, b),
@@ -162,7 +177,7 @@ export function createApp({ sdk, dir, cwd, clips: clipsDir, desktop = createDesk
 
     const route = api[`${req.method} ${url.pathname}`];
     if (!route) throw new HttpError(404, 'Not found.');
-    const result = await route(req.method === 'POST' ? await readJson(req) : null, url);
+    const result = await route(req.method === 'POST' ? await readJson(req, url.pathname === '/api/send' ? 12e6 : undefined) : null, url);
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(result ?? {}));
   }

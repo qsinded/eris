@@ -226,6 +226,22 @@ test('a paired phone can list chats and open media, with ranges, and nothing els
   assert.equal((await get('\\\\evil\\share\\p.png')).status, 403);
   assert.equal((await get(path.join(dir, 'gone.png'))).status, 404);
   assert.equal((await call('POST', '/api/send', { headers, body: { text: '  ' } })).status, 400);
+
+  // Pictures: saved on the PC, named in the message, and shown again from there.
+  const { splitPictures } = await import('../public/text.js');
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(1_500_000, 7)]);
+  const send = (pictures) => call('POST', '/api/send', { headers, body: { id: uuid(7), messageId: uuid(8), text: '', pictures } });
+  assert.equal((await send(['PHNjcmlwdD4='])).status, 400);
+  assert.equal((await send(Array(5).fill('/9j/'))).status, 400);
+  assert.equal((await send('/9j/')).status, 400);
+  assert.ok(!fs.existsSync(path.join(dir, 'app', 'pictures')));
+  assert.equal((await send([jpeg.toString('base64')])).status, 200);
+  const { items } = JSON.parse((await call('GET', `/api/chat?id=${uuid(7)}`, { headers })).body);
+  const { words, files } = splitPictures(items[0].text);
+  assert.equal(words, 'Look at this and help me.');
+  assert.equal(files.length, 1);
+  assert.ok(fs.readFileSync(files[0]).equals(jpeg));
+  assert.equal((await get(files[0])).status, 200);
 });
 
 test('media paths in replies are found once, in Windows form', async () => {
