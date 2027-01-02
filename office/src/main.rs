@@ -49,6 +49,8 @@ struct Office {
     drafts: Arc<Mutex<HashMap<String, String>>>,
     adding: Arc<Mutex<Option<NewAgent>>>,
     removing: bool,
+    /// The agent whose job is being changed: id, name and the new job.
+    editing: Arc<Mutex<Option<(String, String, String)>>>,
     turn: Turn,
     markdown: CommonMarkCache,
     /// Focus shows the preview instead of the conversation.
@@ -237,6 +239,10 @@ impl Office {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if (a.running || a.background > 0) && ui.button("Stop").clicked() {
                     self.eris.stop(&a.id);
+                }
+                if ui.add_enabled(s.online, Button::new(if a.job.is_empty() { "Add a job" } else { "Edit job" })).clicked() {
+                    s.problem.clear();
+                    *self.editing.lock().unwrap() = Some((a.id.clone(), a.name.clone(), a.job.clone()));
                 }
             });
         });
@@ -561,6 +567,37 @@ impl Office {
         }
     }
 
+    fn job_dialog(&mut self, ctx: &egui::Context, s: &Shared) {
+        let mut slot = self.editing.lock().unwrap();
+        let Some((id, name, job)) = slot.as_mut() else { return };
+        let mut close = false;
+        let modal = egui::Modal::new(egui::Id::unique("job")).frame(dialog()).show(ctx, |ui| {
+            ui.set_width(440.0);
+            let title = ui.label(RichText::new(format!("Job of {name}")).font(bold(22.0)));
+            ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                ui.add(TextEdit::multiline(job).hint_text("What this agent takes care of").char_limit(4000).desired_rows(4).desired_width(f32::INFINITY)).labelled_by(title.id);
+            });
+            ui.label(RichText::new("The agent follows the new job from your next message, once it is free.").color(SOFT));
+            if !s.problem.is_empty() {
+                ui.label(RichText::new(&s.problem).font(bold(15.0)));
+            }
+            ui.horizontal(|ui| {
+                close = ui.button("Cancel").clicked();
+                if ui.add_enabled(s.online, main_button("Save")).clicked() {
+                    let slot = self.editing.clone();
+                    self.eris.set_job(id, job, move |ok| {
+                        if ok {
+                            *slot.lock().unwrap() = None;
+                        }
+                    });
+                }
+            });
+        });
+        if close || modal.should_close() {
+            *slot = None;
+        }
+    }
+
     /// A page button as in the sketch: the word, with a small picture under it.
     fn rail(&mut self, ui: &mut Ui, page: Page, name: &str) {
         let on = self.page == page;
@@ -617,6 +654,7 @@ impl eframe::App for Office {
         let ctx = ui.ctx().clone();
         self.add_dialog(&ctx, s);
         self.remove_dialog(&ctx, s);
+        self.job_dialog(&ctx, s);
     }
 }
 
@@ -634,6 +672,7 @@ fn main() -> eframe::Result {
                 drafts: Default::default(),
                 adding: Default::default(),
                 removing: false,
+                editing: Default::default(),
                 turn: Turn::default(),
                 markdown: CommonMarkCache::default(),
                 previewing: false,

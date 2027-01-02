@@ -100,7 +100,8 @@ impl Eris {
             let old = std::mem::take(&mut s.agents);
             for v in list.as_array().into_iter().flatten() {
                 let new = Agent::new(v);
-                s.agents.push(old.iter().find(|a| a.id == new.id).cloned().unwrap_or_else(|| new.clone()));
+                let known = old.iter().find(|a| a.id == new.id).cloned();
+                s.agents.push(known.map_or_else(|| new.clone(), |a| Agent { job: new.job.clone(), ..a }));
                 fresh.push(new.id);
             }
         }
@@ -176,6 +177,10 @@ impl Eris {
 
     pub fn add(&self, name: &str, job: &str, chat: Option<&str>, done: impl FnOnce(bool) + Send + 'static) {
         self.post("/api/agents", json!({"name": name, "job": job, "chat": chat}), |_, r| done(r.is_ok()));
+    }
+
+    pub fn set_job(&self, id: &str, job: &str, done: impl FnOnce(bool) + Send + 'static) {
+        self.post("/api/agents/job", json!({"id": id, "job": job}), |_, r| done(r.is_ok()));
     }
 
     pub fn remove(&self, id: &str) {

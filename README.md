@@ -48,7 +48,7 @@ cargo build --release
 
 - **Home** shows every agent, what it is doing and its latest line. **Focus** opens one conversation.
 - **Preview**, next to Chat in Focus, shows what you asked, what the agent is doing, and the newest pictures, videos and files from that chat. It needs [ffmpeg](https://ffmpeg.org) to show pictures. Only pictures, videos and sounds can be opened from there; other files can only be shown in their folder.
-- **Add agent** starts a new chat or gives an old one a table. Close an old chat's terminal window first. **Remove agent** only clears the table; the chat stays saved.
+- **Add agent** starts a new chat or gives an old one a table. Close an old chat's terminal window first. **Edit job**, in Focus, changes what an agent takes care of. **Remove agent** only clears the table; the chat stays saved.
 - Ask one agent to message another by name. One message from you allows up to 6 messages between agents, then they wait for you. An agent's message never counts as your permission.
 - Up to 6 chats stay open at once. An agent that is idle for 10 minutes closes to free memory, and opens again on its next message.
 

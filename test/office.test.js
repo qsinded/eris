@@ -156,6 +156,29 @@ test('a chat that was open before it got a table gets its tools on the next mess
   assert.ok(sdk.runs[1].options.mcpServers.office);
 });
 
+test('a new job is saved, and an open agent gets it on its next message when it is free', async () => {
+  const { agents, render, sdk, chats } = office();
+  await chats.send(render.id, 'go');
+  await tick();
+  agents.setJob(render.id, ' Cut trailers ');
+  assert.equal(agents.get(render.id).job, 'Cut trailers');
+  assert.equal(agents.get(render.id).name, 'render');
+  await chats.send(render.id, 'while busy');
+  assert.ok(!sdk.runs[0].closed);
+  sdk.runs[0].finish();
+  await tick();
+  sdk.runs[0].finish();
+  await tick();
+  await chats.send(render.id, 'next');
+  assert.ok(sdk.runs[0].closed);
+  assert.match(sdk.runs[1].options.systemPrompt.append, /Cut trailers/);
+  sdk.runs[1].finish();
+  await tick();
+  await chats.send(render.id, 'again');
+  assert.equal(sdk.runs.length, 2);
+  assert.throws(() => agents.setJob(id(6), 'x'), /table/);
+});
+
 test('the office window uses its key file, and a working agent cannot be removed', async () => {
   const data = path.join(dir, 'app');
   const sdk = fakeSdk();
@@ -176,6 +199,8 @@ test('the office window uses its key file, and a working agent cannot be removed
   assert.deepEqual((await call('GET', '/api/agents')).body, []);
   const added = (await call('POST', '/api/agents', { name: 'test', job: 'Test it' })).body;
   assert.equal((await call('POST', '/api/agents', { name: 'TEST' })).status, 409);
+  assert.equal((await call('POST', '/api/agents/job', { id: added.id, job: 'New' })).status, 200);
+  assert.equal((await call('GET', '/api/agents')).body[0].job, 'New');
   await call('POST', '/api/send', { id: added.id, messageId: id(9), text: 'go' });
   assert.equal((await call('POST', '/api/agents/remove', { id: added.id })).status, 409);
   await tick();

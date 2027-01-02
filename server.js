@@ -133,6 +133,10 @@ export function createApp({ sdk, dir, cwd, clips: clipsDir, desktop = createDesk
       emit({ type: 'agents' });
       return agent;
     },
+    'POST /api/agents/job': (b) => {
+      agents.setJob(b.id, b.job);
+      emit({ type: 'agents' });
+    },
     'POST /api/agents/remove': (b) => {
       chats.removeAgent(b.id);
       emit({ type: 'agents' });
