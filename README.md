@@ -47,7 +47,9 @@ cargo build --release
 ```
 
 - **Home** shows every agent, what it is doing and its latest line. **Focus** opens one conversation.
+- **Usage** shows how much of your Claude plan is used (the 5-hour limit and the weekly ones) and when each starts again, with the share of each chat and agent on this PC. Looking at it uses nothing.
 - **Preview**, next to Chat in Focus, shows what you asked, what the agent is doing, and the newest pictures, videos and files from that chat. It needs [ffmpeg](https://ffmpeg.org) to show pictures. Only pictures, videos and sounds can be opened from there; other files can only be shown in their folder.
+- **Talk**, in the message box in Focus, turns on the microphone. Speak, pause as long as you like, then press **Send**: your words are written down and sent. **Cancel** throws the recording away. It uses the microphone chosen in Windows and needs a full [ffmpeg](https://ffmpeg.org) 8 build (with Whisper) and the speech model [`ggml-large-v3-turbo-q5_0.bin`](https://huggingface.co/ggerganov/whisper.cpp/tree/main) (570 MB) in `%LOCALAPPDATA%\whisper-cpp`.
 - **Add agent** starts a new chat or gives an old one a table. Close an old chat's terminal window first. **Edit job**, in Focus, changes what an agent takes care of. **Remove agent** only clears the table; the chat stays saved.
 - Ask one agent to message another by name. One message from you allows up to 6 messages between agents, then they wait for you. An agent's message never counts as your permission.
 - Up to 6 chats stay open at once. An agent that is idle for 10 minutes closes to free memory, and opens again on its next message.
@@ -74,7 +76,7 @@ Claude works in auto mode: everyday reading, writing and running goes ahead by i
 - An action you don't answer never runs. Rules you already allowed in Claude Code's own settings still run without asking.
 - The office window signs in with a key in `.eris\office-key`, which changes every time Eris starts.
 - Pairing data, pictures you send and the tray's log stay in `.eris` in your user folder, never in this repo.
-- Speaking uses Chrome, which may send your voice to Google to turn it into text.
+- Speaking on the phone uses Chrome, which may send your voice to Google to turn it into text. In the office window your voice stays on the PC, and the recording is deleted once it is written down.
 
 Eris uses the Claude Code sign-in on the PC and is meant for one person's own use. Anthropic doesn't allow offering Claude sign-in inside products for other people, so to build on this for others, use an API key.
 

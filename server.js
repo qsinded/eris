@@ -6,7 +6,8 @@ import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createAgents } from './lib/agents.js';
 import { createAuth } from './lib/auth.js';
-import { createChats, UserError } from './lib/chats.js';
+import { env, createChats, UserError } from './lib/chats.js';
+import { createUsage } from './lib/usage.js';
 import { createClipCheck, listClips } from './lib/clips.js';
 import { createDesktop } from './lib/desktop.js';
 import { createPush } from './lib/push.js';
@@ -100,6 +101,8 @@ export function createApp({ sdk, dir, cwd, clips: clipsDir, desktop = createDesk
 
   setInterval(() => chats.sleepIdle(10 * 60_000), 60_000).unref();
 
+  const usage = createUsage({ sdk, cwd, env, agents });
+
   const api = {
     'GET /api/hello': () => ({}),
     'GET /api/chats': () => chats.list(),
@@ -127,6 +130,8 @@ export function createApp({ sdk, dir, cwd, clips: clipsDir, desktop = createDesk
       });
       return chats.send(b.id, withPictures(text, files), b.messageId);
     },
+    'GET /api/usage': () => usage.limits(),
+    'GET /api/usage/parts': () => usage.parts(),
     'GET /api/agents': () => agents.list(),
     'POST /api/agents': (b) => {
       const agent = agents.add(b);

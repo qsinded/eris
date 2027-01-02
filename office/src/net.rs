@@ -8,6 +8,22 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+/// One limit of the Claude plan.
+pub struct Limit {
+    pub name: String,
+    pub percent: f32,
+    /// When it starts again: milliseconds since 1970, and as words like "Sat 2:00 PM".
+    pub resets: Option<u64>,
+    pub clock: String,
+}
+
+/// What used a limit: its name, how it is split, and each share in percent.
+pub struct Part {
+    pub limit: String,
+    pub title: String,
+    pub rows: Vec<(String, f32)>,
+}
+
 #[derive(Default)]
 pub struct Shared {
     pub agents: Vec<Agent>,
@@ -17,6 +33,12 @@ pub struct Shared {
     pub problem: String,
     /// Messages on their way: from (name), to (id), when they left.
     pub travel: Vec<(String, String, Instant)>,
+    pub limits: Vec<Limit>,
+    pub usage_problem: String,
+    pub usage_asked: Option<Instant>,
+    pub parts: Vec<Part>,
+    pub parts_problem: String,
+    pub parts_asked: Option<Instant>,
 }
 
 #[derive(Clone)]
@@ -60,6 +82,12 @@ impl Eris {
 
     pub fn lock(&self) -> MutexGuard<'_, Shared> {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Shows a problem to the owner, from any thread.
+    pub fn problem(&self, text: String) {
+        self.lock().problem = text;
+        self.ctx.request_repaint();
     }
 
     fn call(&self, path: &str, body: Option<&Value>) -> Result<Value, String> {
@@ -185,6 +213,37 @@ impl Eris {
 
     pub fn remove(&self, id: &str) {
         self.post("/api/agents/remove", json!({"id": id}), |_, _| {});
+    }
+
+    pub fn load_usage(&self) {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let result = me.call("/api/usage", None);
+            let mut s = me.lock();
+            s.usage_problem = result.as_ref().err().cloned().unwrap_or_default();
+            if let Ok(v) = result {
+                let text = |l: &Value, k: &str| l[k].as_str().unwrap_or_default().to_owned();
+                s.limits = v.as_array().into_iter().flatten().map(|l| Limit { name: text(l, "name"), percent: l["percent"].as_f64().unwrap_or(0.0) as f32, resets: l["resets"].as_u64(), clock: text(l, "clock") }).collect();
+            }
+            drop(s);
+            me.ctx.request_repaint();
+        });
+    }
+
+    pub fn load_parts(&self) {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            let result = me.call("/api/usage/parts", None);
+            let mut s = me.lock();
+            s.parts_problem = result.as_ref().err().cloned().unwrap_or_default();
+            if let Ok(v) = result {
+                let text = |l: &Value, k: &str| l[k].as_str().unwrap_or_default().to_owned();
+                let rows = |p: &Value| p["rows"].as_array().into_iter().flatten().map(|r| (text(r, "name"), r["percent"].as_f64().unwrap_or(0.0) as f32)).collect();
+                s.parts = v.as_array().into_iter().flatten().map(|p| Part { limit: text(p, "limit"), title: text(p, "title"), rows: rows(p) }).collect();
+            }
+            drop(s);
+            me.ctx.request_repaint();
+        });
     }
 
     pub fn load_chats(&self) {

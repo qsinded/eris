@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod cat;
+mod mic;
 mod net;
 mod preview;
 mod state;
@@ -8,6 +9,7 @@ mod state;
 use cat::*;
 use eframe::egui::{self, Align, Align2, Button, Color32, FontFamily, FontId, Frame, Key, Layout, Margin, Modifiers, Panel, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, TextWrapMode, Ui, Vec2, pos2, vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
+use mic::Mic;
 use net::{Eris, Shared};
 use preview::{Kind, Picture, Preview};
 use serde_json::{Map, Value};
@@ -19,10 +21,13 @@ use std::time::{Duration, Instant};
 const SHOWN: usize = 150; // newest items drawn in Focus, so a very long chat stays quick
 const FLIGHT: f32 = 1.4;
 
+type Drafts = Arc<Mutex<HashMap<String, String>>>;
+
 #[derive(PartialEq)]
 enum Page {
     Home,
     Focus,
+    Usage,
 }
 
 #[derive(Default)]
@@ -46,7 +51,8 @@ struct Office {
     eris: Eris,
     page: Page,
     focus: String,
-    drafts: Arc<Mutex<HashMap<String, String>>>,
+    drafts: Drafts,
+    mic: Arc<Mutex<Mic>>,
     adding: Arc<Mutex<Option<NewAgent>>>,
     removing: bool,
     /// The agent whose job is being changed: id, name and the new job.
@@ -109,6 +115,39 @@ fn setup(ctx: &egui::Context) {
             w.corner_radius = 12.into();
         }
     });
+}
+
+/// Puts words that were not sent back in the message box, in front of anything typed since.
+fn give_back(drafts: &Drafts, chat: &str, text: String) {
+    let mut all = drafts.lock().unwrap();
+    let now = all.entry(chat.to_owned()).or_default();
+    *now = if now.is_empty() { text } else { format!("{text}\n{now}") };
+}
+
+fn send(eris: &Eris, drafts: &Drafts, chat: &str, text: String) {
+    let (all, id, back) = (drafts.clone(), chat.to_owned(), text.clone());
+    eris.send(chat, text, move || give_back(&all, &id, back));
+}
+
+/// "3 h 12 min", or days and hours when it is further away.
+fn until(ms: u64) -> String {
+    let m = ms.div_ceil(60_000);
+    match (m / 1440, m / 60 % 24, m % 60) {
+        (0, 0, m) => format!("{m} min"),
+        (0, h, m) => format!("{h} h {m} min"),
+        (d, h, _) => format!("{d} d {h} h"),
+    }
+}
+
+/// A rounded bar, filled for `percent` of its width.
+fn bar(ui: &mut Ui, size: Vec2, percent: f32) {
+    let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(r, size.y / 2.0, RAISED);
+    if percent > 0.0 {
+        // Never narrower than its round ends.
+        let width = (size.x * (percent / 100.0).min(1.0)).max(size.y);
+        ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(width, size.y)), size.y / 2.0, VIOLET);
+    }
 }
 
 fn mood_word(m: Mood) -> &'static str {
@@ -231,7 +270,7 @@ impl Office {
         let mood = a.mood();
         Panel::bottom(("dock", a.pending.first().map(|c| &c.id))).frame(Frame::new().inner_margin(Margin { top: 10, ..Margin::ZERO })).resizable(false).show_separator_line(false).show(ui, |ui| match a.pending.first() {
             Some(card) => self.card(ui, &a.id, card),
-            None => self.composer(ui, a, s.online),
+            None => self.composer(ui, a, s.online, &mut s.problem),
         });
         ui.horizontal(|ui| {
             ui.label(RichText::new(&a.name).font(bold(24.0)));
@@ -385,32 +424,78 @@ impl Office {
         }
     }
 
-    fn composer(&mut self, ui: &mut Ui, a: &Agent, online: bool) {
+    fn composer(&mut self, ui: &mut Ui, a: &Agent, online: bool, problem: &mut String) {
+        let mic = *self.mic.lock().unwrap();
+        let listening = matches!(mic, Mic::Listening(_));
         let mut drafts = self.drafts.lock().unwrap();
         let draft = drafts.entry(a.id.clone()).or_default();
         let id = egui::Id::unique("message");
         // Enter sends, Shift+Enter starts a new line.
         let enter = ui.memory(|m| m.has_focus(id)) && ui.input_mut(|i| !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter));
-        let mut send = enter;
+        let mut go = enter;
+        match mic {
+            Mic::Off => {}
+            Mic::Listening(since) => {
+                let s = since.elapsed().as_secs();
+                ui.label(RichText::new(format!("Listening {}:{:02}. Take your time, then press Send.", s / 60, s % 60)).color(VIOLET));
+                ui.ctx().request_repaint_after(Duration::from_millis(250));
+            }
+            Mic::Writing => {
+                ui.label(RichText::new("Writing down what you said…").color(VIOLET));
+            }
+        }
         Frame::new().fill(PANEL).stroke(Stroke::new(1.0, LINE)).corner_radius(16).inner_margin(10).show(ui, |ui| {
             ui.horizontal(|ui| {
-                let width = ui.available_width() - 90.0;
+                let width = ui.available_width() - 160.0;
                 ScrollArea::vertical().max_height(160.0).max_width(width).show(ui, |ui| {
                     let hint = format!("Message {}", a.name);
                     ui.add(TextEdit::multiline(draft).id(id).hint_text(hint).desired_rows(1).desired_width(width).frame(Frame::NONE));
                 });
-                send |= ui.add_enabled(online && !draft.trim().is_empty(), main_button("Send")).clicked();
+                if listening {
+                    if ui.button("Cancel").clicked() {
+                        mic::cancel();
+                        *self.mic.lock().unwrap() = Mic::Off;
+                    }
+                } else if ui.add_enabled(online && mic == Mic::Off, Button::new("🎙 Talk")).clicked() {
+                    problem.clear();
+                    match mic::start() {
+                        Ok(()) => *self.mic.lock().unwrap() = Mic::Listening(Instant::now()),
+                        Err(e) => *problem = e,
+                    }
+                }
+                go |= ui.add_enabled(listening || online && !draft.trim().is_empty(), main_button("Send")).clicked();
             });
         });
-        if send && online && !draft.trim().is_empty() {
-            let text = std::mem::take(draft).trim().to_owned();
-            let (all, chat, back) = (self.drafts.clone(), a.id.clone(), text.clone());
-            self.eris.send(&a.id, text, move || {
-                // Not sent: give the words back, in front of anything typed since.
-                let mut all = all.lock().unwrap();
-                let now = all.entry(chat).or_default();
-                *now = if now.is_empty() { back } else { format!("{back}\n{now}") };
+        if !go || *self.mic.lock().unwrap() != mic {
+            return;
+        }
+        if listening {
+            let file = match mic::stop() {
+                Ok(file) => file,
+                Err(e) => {
+                    *self.mic.lock().unwrap() = Mic::Off;
+                    *problem = e;
+                    return;
+                }
+            };
+            *self.mic.lock().unwrap() = Mic::Writing;
+            let typed = std::mem::take(draft).trim().to_owned();
+            let (eris, all, mic, chat) = (self.eris.clone(), self.drafts.clone(), self.mic.clone(), a.id.clone());
+            std::thread::spawn(move || {
+                let words = mic::words(&file);
+                *mic.lock().unwrap() = Mic::Off;
+                let problem = match words {
+                    Ok(words) if !words.is_empty() => return send(&eris, &all, &chat, format!("{typed}\n{words}").trim().to_owned()),
+                    Ok(_) => "No words in that recording, so nothing was sent. Is the right microphone chosen in Windows?".into(),
+                    Err(e) => e,
+                };
+                if !typed.is_empty() {
+                    give_back(&all, &chat, typed);
+                }
+                eris.problem(problem);
             });
+        } else if online && !draft.trim().is_empty() {
+            send(&self.eris, &self.drafts, &a.id, std::mem::take(draft).trim().to_owned());
         }
     }
 
@@ -598,6 +683,63 @@ impl Office {
         }
     }
 
+    /// How much of the Claude plan is used, read again every minute while this page is open.
+    fn usage(&mut self, ui: &mut Ui, s: &mut Shared) {
+        const EVERY: Duration = Duration::from_secs(60);
+        if s.usage_asked.is_none_or(|t| t.elapsed() > EVERY) {
+            s.usage_asked = Some(Instant::now());
+            self.eris.load_usage();
+        }
+        // Slower to read, and it changes slowly.
+        if s.parts_asked.is_none_or(|t| t.elapsed() > EVERY * 5) {
+            s.parts_asked = Some(Instant::now());
+            self.eris.load_parts();
+        }
+        ui.ctx().request_repaint_after(Duration::from_secs(5));
+        ui.label(RichText::new("Claude usage").font(bold(24.0)));
+        ui.label(RichText::new("Everything on your Claude plan counts here: the office, your phone, the terminal and the Claude app. The parts under each limit add up to it. They are estimates, as if all of it came from this PC.").color(SOFT));
+        ui.add_space(12.0);
+        if !s.usage_problem.is_empty() {
+            ui.label(RichText::new(&s.usage_problem).color(VIOLET));
+        } else if s.limits.is_empty() {
+            ui.label(RichText::new("Asking Claude…").color(VIOLET));
+        } else if !s.parts_problem.is_empty() {
+            ui.label(RichText::new(&s.parts_problem).color(VIOLET));
+        } else if s.parts.is_empty() {
+            ui.label(RichText::new("Counting what used it…").color(VIOLET));
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            for l in &s.limits {
+                let state = if l.percent >= 100.0 { ". Used up" } else if l.percent >= 90.0 { ". Almost used up" } else { "" };
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&l.name).font(bold(17.0)));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(format!("{:.0}% used{state}", l.percent)).font(bold(17.0)).color(VIOLET)));
+                });
+                bar(ui, vec2(ui.available_width(), 14.0), l.percent);
+                if let Some(at) = l.resets {
+                    let text = if at > now { format!("Starts again in {} ({})", until(at - now), l.clock) } else { "Starting again now".into() };
+                    ui.label(RichText::new(text).color(SOFT));
+                }
+                for p in s.parts.iter().filter(|p| p.limit == l.name) {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(&p.title).color(SOFT).font(bold(14.0)));
+                    for (name, percent) in &p.rows {
+                        ui.horizontal(|ui| {
+                            // Of the whole limit, so the rows add up to the number above them.
+                            let used = percent * l.percent / 100.0;
+                            bar(ui, vec2(120.0, 8.0), used);
+                            let share = if used < 0.1 { "under 0.1%".into() } else { format!("{used:.1}%") };
+                            ui.add_sized(vec2(84.0, 20.0), egui::Label::new(RichText::new(share).color(VIOLET)));
+                            ui.add(egui::Label::new(name).truncate());
+                        });
+                    }
+                }
+                ui.add_space(18.0);
+            }
+        });
+    }
+
     /// A page button as in the sketch: the word, with a small picture under it.
     fn rail(&mut self, ui: &mut Ui, page: Page, name: &str) {
         let on = self.page == page;
@@ -611,6 +753,10 @@ impl Office {
             for (x, y) in [(-6.0, -5.0), (6.0, -5.0), (-6.0, 5.0), (6.0, 5.0)] {
                 p.circle_filled(icon.center() + vec2(x, y), 2.6, color);
             }
+        } else if page == Page::Usage {
+            for (x, h) in [(-8.0, 7.0), (0.0, 12.0), (8.0, 16.0)] {
+                p.rect_filled(Rect::from_min_size(icon.center() + vec2(x - 2.0, 8.0 - h), vec2(4.0, h)), 1.0, color);
+            }
         } else {
             p.circle_filled(icon.center(), 5.5, color);
         }
@@ -623,6 +769,15 @@ impl Office {
 
 impl eframe::App for Office {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        // Ctrl+V is built in, Alt+V is the habit from Claude Code.
+        let alt_v = ui.input_mut(|i| {
+            let pressed = i.consume_key(Modifiers::ALT, Key::V);
+            i.events.retain(|e| !(pressed && matches!(e, egui::Event::Text(t) if t.eq_ignore_ascii_case("v"))));
+            pressed
+        });
+        if alt_v {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        }
         let eris = self.eris.clone();
         let mut guard = eris.lock();
         let s = &mut *guard;
@@ -637,6 +792,14 @@ impl eframe::App for Office {
                     s.problem.clear();
                     self.removing = true;
                 }
+                // The message box, with its Cancel, is not on screen: the mic must still be easy to turn off.
+                let boxed = self.page == Page::Focus && s.agents.iter().any(|a| a.id == self.focus && a.pending.is_empty());
+                let mut mic = self.mic.lock().unwrap();
+                if !boxed && matches!(*mic, Mic::Listening(_)) && ui.button("Mic is on. Turn it off").clicked() {
+                    mic::cancel();
+                    *mic = Mic::Off;
+                }
+                drop(mic);
                 if !s.problem.is_empty() {
                     ui.add(egui::Label::new(RichText::new(&s.problem).color(VIOLET).font(bold(15.0))).truncate());
                 }
@@ -645,11 +808,13 @@ impl eframe::App for Office {
         Panel::left("rail").exact_size(92.0).resizable(false).show_separator_line(false).frame(Frame::new().fill(INK).inner_margin(12)).show(ui, |ui| {
             self.rail(ui, Page::Home, "Home");
             self.rail(ui, Page::Focus, "Focus");
+            self.rail(ui, Page::Usage, "Usage");
         });
         let room = Frame::new().fill(PANEL.gamma_multiply(0.55)).stroke(Stroke::new(1.0, LINE)).corner_radius(18).inner_margin(22).outer_margin(Margin { right: 14, bottom: 14, ..Margin::ZERO });
         egui::CentralPanel::default().frame(room).show(ui, |ui| match self.page {
             Page::Home => self.home(ui, s),
             Page::Focus => self.focus(ui, s),
+            Page::Usage => self.usage(ui, s),
         });
         let ctx = ui.ctx().clone();
         self.add_dialog(&ctx, s);
@@ -670,6 +835,7 @@ fn main() -> eframe::Result {
                 page: Page::Home,
                 focus: String::new(),
                 drafts: Default::default(),
+                mic: Default::default(),
                 adding: Default::default(),
                 removing: false,
                 editing: Default::default(),
@@ -680,4 +846,14 @@ fn main() -> eframe::Result {
             }))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn time_left_reads_like_a_clock() {
+        assert_eq!(super::until(30_000), "1 min");
+        assert_eq!(super::until(3 * 3_600_000 + 12 * 60_000), "3 h 12 min");
+        assert_eq!(super::until(6 * 86_400_000 + 13 * 3_600_000), "6 d 13 h");
+    }
 }
