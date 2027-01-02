@@ -25,14 +25,28 @@ function Stop-Eris {
   $script:eris = $null
 }
 
+Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
+function Open-Office {
+  $exe = "$PSScriptRoot\office\target\release\eris-office.exe"
+  # One window is enough: bring it back if it is already open.
+  $open = Get-Process eris-office -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+  if ($open) {
+    if ([Win.Api]::IsIconic($open.MainWindowHandle)) { [void][Win.Api]::ShowWindow($open.MainWindowHandle, 9) }
+    [void][Win.Api]::SetForegroundWindow($open.MainWindowHandle)
+  }
+  elseif (Test-Path $exe) { Start-Process $exe }
+  else { Start-Process 'http://localhost:4777' }
+}
+
 $tray = New-Object Windows.Forms.NotifyIcon
 $tray.Icon = [Drawing.Icon]::FromHandle((New-Object Drawing.Bitmap "$PSScriptRoot\public\icon-192.png").GetHicon())
 $tray.Text = 'Eris'
 $tray.Visible = $true
-$tray.add_MouseClick({ if ($_.Button -eq 'Left') { Start-Process 'http://localhost:4777' } })
+$tray.add_MouseClick({ if ($_.Button -eq 'Left') { Open-Office } })
 
 $menu = New-Object Windows.Forms.ContextMenuStrip
-[void]$menu.Items.Add('Open Eris', $null, { Start-Process 'http://localhost:4777' })
+[void]$menu.Items.Add('Open office', $null, { Open-Office })
+[void]$menu.Items.Add('Open Eris web page', $null, { Start-Process 'http://localhost:4777' })
 [void]$menu.Items.Add('Restart and show pairing code', $null, { Stop-Eris; $script:showCode = $true; Start-Eris })
 [void]$menu.Items.Add('Show log', $null, { Start-Process notepad.exe "`"$log`"" })
 [void]$menu.Items.Add('Quit Eris', $null, { Stop-Eris; $tray.Visible = $false; [Windows.Forms.Application]::Exit() })

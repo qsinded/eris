@@ -35,7 +35,21 @@ After the first setup, close the Eris window and run Eris without one:
 
 2. To start Eris when you sign in to Windows, press `Win + R`, type `shell:startup`, and put the shortcut in that folder.
 
-The Eris icon is next to the clock, maybe behind the **^** arrow. Click it to open Eris on the PC. Right-click it to restart Eris and show a new pairing code, see the log, or quit. Restarting or quitting also stops any chat Eris is working on.
+The Eris icon is next to the clock, maybe behind the **^** arrow. Click it to open the office window (or the web page, if the office is not built). Right-click it for the web page. The same menu can restart Eris and show a new pairing code, see the log, or quit. Restarting or quitting also stops any chat Eris is working on.
+
+### The office on your PC
+
+Eris Office is a small Windows app, written in Rust, that shows many chats at once. Each chat is an agent: a cat at its own table. Build it with [Rust](https://rustup.rs), then open `office\target\release\eris-office.exe` while Eris runs:
+
+```
+cd office
+cargo build --release
+```
+
+- **Home** shows every agent, what it is doing and its latest line. **Focus** opens one conversation.
+- **Add agent** starts a new chat or gives an old one a table. Close an old chat's terminal window first. **Remove agent** only clears the table; the chat stays saved.
+- Ask one agent to message another by name. One message from you allows up to 6 messages between agents, then they wait for you. An agent's message never counts as your permission.
+- Up to 6 chats stay open at once. An agent that is idle for 10 minutes closes to free memory, and opens again on its next message.
 
 ### See the desktop
 
@@ -57,6 +71,7 @@ Claude works in auto mode: everyday reading, writing and running goes ahead by i
 - A paired phone can do anything Claude Code can do on the PC, and can see its screen. Lock your phone.
 - Lost the phone? Quit Eris, delete `.eris\phones.json` in your user folder, and remove the phone in Tailscale.
 - An action you don't answer never runs. Rules you already allowed in Claude Code's own settings still run without asking.
+- The office window signs in with a key in `.eris\office-key`, which changes every time Eris starts.
 - Pairing data, pictures you send and the tray's log stay in `.eris` in your user folder, never in this repo.
 - Speaking uses Chrome, which may send your voice to Google to turn it into text.
 
@@ -64,4 +79,4 @@ Eris uses the Claude Code sign-in on the PC and is meant for one person's own us
 
 ## Tests
 
-`npm test`
+`npm test`, and `cargo test` in `office`

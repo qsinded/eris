@@ -161,13 +161,13 @@ test('a repeated message runs once, later ones wait, and Stop drops them', async
 test('a closed chat cannot break its reopened copy; background work can be stopped', async () => {
   const sdk = manualSdk();
   const chats = createChats({ sdk, cwd: dir, emit() {}, notify() {} });
-  for (const n of [1, 2, 3]) {
+  for (const n of [1, 2, 3, 4, 5, 6]) {
     await chats.send(uuid(n), 'x');
     sdk.runs.at(-1).say({ type: 'system', subtype: 'background_tasks_changed', tasks: n === 1 ? [] : [{ task_id: `t${n}` }] });
     sdk.runs.at(-1).finish();
     for (;;) { if (!(await chats.open(uuid(n))).running) break; await new Promise((r) => setTimeout(r, 2)); }
   }
-  await chats.send(uuid(4), 'x'); // closes chat 1
+  await chats.send(uuid(7), 'x'); // closes chat 1
   await chats.stop(uuid(2));
   assert.deepEqual(sdk.runs[1].stopped, ['t2']);
   await assert.rejects(chats.send(uuid(1), 'again'), /already working/);

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { createAgents } from './lib/agents.js';
 import { createAuth } from './lib/auth.js';
 import { createChats, UserError } from './lib/chats.js';
 import { createClipCheck, listClips } from './lib/clips.js';
@@ -82,17 +83,22 @@ function sendFile(req, res, file, type) {
 export function createApp({ sdk, dir, cwd, clips: clipsDir, desktop = createDesktop() }) {
   const auth = createAuth(path.join(dir, 'phones.json'));
   const push = createPush(dir);
+  const agents = createAgents(path.join(dir, 'office.json'));
   const streams = new Set();
+  const emit = (event) => {
+    const line = `data: ${JSON.stringify(event)}\n\n`;
+    for (const s of streams) s.write(line);
+  };
   const chats = createChats({
     sdk,
     cwd,
-    emit: (event) => {
-      const line = `data: ${JSON.stringify(event)}\n\n`;
-      for (const s of streams) s.write(line);
-    },
+    agents,
+    emit,
     notify: (message) => void push.send(message),
   });
   setInterval(() => streams.forEach((s) => s.write('data: {"type":"beat"}\n\n')), 20_000).unref();
+
+  setInterval(() => chats.sleepIdle(10 * 60_000), 60_000).unref();
 
   const api = {
     'GET /api/hello': () => ({}),
@@ -120,6 +126,16 @@ export function createApp({ sdk, dir, cwd, clips: clipsDir, desktop = createDesk
         return file;
       });
       return chats.send(b.id, withPictures(text, files), b.messageId);
+    },
+    'GET /api/agents': () => agents.list(),
+    'POST /api/agents': (b) => {
+      const agent = agents.add(b);
+      emit({ type: 'agents' });
+      return agent;
+    },
+    'POST /api/agents/remove': (b) => {
+      chats.removeAgent(b.id);
+      emit({ type: 'agents' });
     },
     'POST /api/stop': (b) => chats.stop(b.id),
     'POST /api/answer': (b) => chats.answer(b.id, b.requestId, b),
@@ -192,6 +208,8 @@ export function createApp({ sdk, dir, cwd, clips: clipsDir, desktop = createDesk
       res.end(JSON.stringify({ error: status === 500 ? 'Something went wrong on the PC. Check the Eris window there.' : e.message }));
     });
   });
+  // Written only once this Eris owns the port, so a second start cannot lock the office out.
+  server.on('listening', () => fs.writeFileSync(path.join(dir, 'office-key'), auth.officeKey()));
   return { server, auth, push };
 }
 

@@ -23,3 +23,11 @@ Black and white, with two colors that each have one job (owner's choice, 2026-12
 - **Words:** plain and short. Errors say what happened and what to do.
 - **Logo:** Moon buddy, a small white planet with a face and a violet moon. `public/logo.svg`, drawn by hand in code. The PNG icons are rendered from it.
 - **Face:** in the chat header, the same character shows what is going on. Working: small eyes that look around. Your turn: wide eyes. Done: happy eyes for 5 seconds. PC out of reach: closed eyes and a gray moon. The status text always says it in words too.
+
+## Office window
+
+Black and light violet only (owner's choice, 2027-01-02), from the owner's sketch. Colors live in `office/src/cat.rs`.
+
+- **Each agent is a cat at a table.** Ready: dim violet, happy eyes. Working: bright, typing. Needs you: bright, raised paw, thick border. The words on the table always say it too.
+- **A message between agents** is a small letter that flies from one table to the other. In Focus it has a violet outline and the sender's name.
+- Allow waits 0.7 seconds and until the whole request was on screen, as on the phone.
