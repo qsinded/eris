@@ -2,12 +2,14 @@
 
 mod cat;
 mod net;
+mod preview;
 mod state;
 
 use cat::*;
 use eframe::egui::{self, Align, Align2, Button, Color32, FontFamily, FontId, Frame, Key, Layout, Margin, Modifiers, Panel, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, TextWrapMode, Ui, Vec2, pos2, vec2};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use net::{Eris, Shared};
+use preview::{Kind, Picture, Preview};
 use serde_json::{Map, Value};
 use state::{Agent, Card, Field, Item, Mood};
 use std::collections::HashMap;
@@ -49,6 +51,9 @@ struct Office {
     removing: bool,
     turn: Turn,
     markdown: CommonMarkCache,
+    /// Focus shows the preview instead of the conversation.
+    previewing: bool,
+    preview: Preview,
 }
 
 fn bold(size: f32) -> FontId {
@@ -238,7 +243,17 @@ impl Office {
         if !a.job.is_empty() {
             ui.add(egui::Label::new(RichText::new(&a.job).color(SOFT)).truncate());
         }
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.previewing, false, "Chat");
+            ui.selectable_value(&mut self.previewing, true, "Preview");
+        });
         ui.add_space(4.0);
+        if a.running {
+            ui.ctx().request_repaint_after(Duration::from_millis(250));
+        }
+        if self.previewing {
+            return self.preview(ui, a);
+        }
         ScrollArea::vertical().id_salt(&a.id).auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
             let hidden = a.items.len().saturating_sub(SHOWN);
             if hidden > 0 {
@@ -254,9 +269,76 @@ impl Office {
             }
             ui.add_space(8.0);
         });
-        if a.running {
-            ui.ctx().request_repaint_after(Duration::from_millis(250));
-        }
+    }
+
+    /// What this agent is working on: the request, the step it is at, and the newest file.
+    fn preview(&mut self, ui: &mut Ui, a: &Agent) {
+        self.preview.refresh(a);
+        ui.ctx().request_repaint_after(Duration::from_secs(2));
+        let part = |ui: &mut Ui, title: &str, text: &str| {
+            ui.label(RichText::new(title).color(VIOLET).font(bold(14.0)));
+            let mut job = egui::text::LayoutJob::simple(text.to_owned(), FontId::proportional(16.0), TEXT, ui.available_width());
+            job.wrap.max_rows = 3;
+            ui.add(egui::Label::new(job).show_tooltip_when_elided(false));
+            ui.add_space(4.0);
+        };
+        ScrollArea::vertical().id_salt(("preview", &a.id)).auto_shrink(false).show(ui, |ui| {
+            if let Some(i) = a.items.iter().rev().find(|i| i.role == "user") {
+                let words: Vec<&str> = i.text.lines().filter(|l| !l.starts_with("[Picture from my phone:")).collect();
+                part(ui, &i.from.as_ref().map_or("You asked".to_owned(), |f| format!("{f} asked")), &words.join("\n"));
+            }
+            let step = a.items.iter().rev().find(|i| i.role == "tool" && i.state == "running").map(|i| i.text.clone());
+            let (title, text) = match a.mood() {
+                Mood::Ready => ("Last answer", a.items.iter().rev().find(|i| i.role == "claude").map(|i| i.text.replace(['*', '`', '#'], "")).unwrap_or_default()),
+                Mood::Working => ("Working on", step.unwrap_or_else(|| a.latest())),
+                Mood::Waiting => ("Needs you", a.latest()),
+            };
+            part(ui, title, if text.is_empty() { "Nothing yet" } else { &text });
+            let Some(file) = self.preview.current() else {
+                ui.label(RichText::new("Pictures, videos and files this agent works on will show here.").color(SOFT));
+                return;
+            };
+            let name = |p: &std::path::Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let kind = preview::kind(&file.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(name(&file.0)).font(bold(18.0))).on_hover_text(file.0.to_string_lossy());
+                let open = match kind {
+                    Kind::Picture => "Open",
+                    Kind::Video | Kind::Sound => "Play",
+                    Kind::Other => "",
+                };
+                if !open.is_empty() && ui.add(main_button(open)).clicked() {
+                    preview::open(&file.0);
+                }
+                if ui.button("Show in folder").clicked() {
+                    preview::show_in_folder(&file.0);
+                }
+            });
+            if matches!(kind, Kind::Picture | Kind::Video) {
+                match self.preview.picture(&file, ui.ctx()) {
+                    Picture::Ready(t) => {
+                        let image = egui::Image::from_texture(&t).max_size(vec2(ui.available_width(), 420.0)).corner_radius(12).alt_text(name(&file.0));
+                        ui.add(image);
+                    }
+                    Picture::Loading => drop(ui.label(RichText::new("Loading the picture…").color(SOFT))),
+                    Picture::Failed => drop(ui.label(RichText::new("No picture of this file yet. It may still be rendering.").color(SOFT))),
+                }
+            }
+            if self.preview.files.len() > 1 {
+                ui.add_space(6.0);
+                ui.label(RichText::new("Files in this chat, newest first").color(VIOLET).font(bold(14.0)));
+                let mut pick = None;
+                for (n, f) in self.preview.files.iter().enumerate() {
+                    if ui.selectable_label(f.0 == file.0, name(&f.0)).on_hover_text(f.0.to_string_lossy()).clicked() {
+                        pick = Some((n > 0).then(|| f.0.clone()));
+                    }
+                }
+                if let Some(p) = pick {
+                    self.preview.picked = p;
+                }
+            }
+            ui.add_space(8.0);
+        });
     }
 
     fn item(&mut self, ui: &mut Ui, i: &Item) {
@@ -554,6 +636,8 @@ fn main() -> eframe::Result {
                 removing: false,
                 turn: Turn::default(),
                 markdown: CommonMarkCache::default(),
+                previewing: false,
+                preview: Preview::default(),
             }))
         }),
     )

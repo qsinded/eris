@@ -71,6 +71,9 @@ test('messages become items; noise and helpers are left out', () => {
   const items = [];
   addMessage(items, { type: 'user', uuid: '1', message: { content: 'hi<system-reminder>secret</system-reminder>' } });
   addMessage(items, { type: 'user', uuid: '2', message: { content: '<command-name>/x</command-name>' } });
+  for (const content of ['Another Claude session sent a message:\n<agent-message from="a1">\n[Subagent hand-back] report', '<agent-message from="a1">\n[Subagent hand-back] report', '[Subagent hand-back] report', 'This session is being continued from a previous conversation that ran out', '[Image: original 10x10, displayed at 5x5']) {
+    addMessage(items, { type: 'user', uuid: '2b', message: { content } });
+  }
   addMessage(items, { type: 'assistant', uuid: '3', message: { content: [{ type: 'tool_use', id: 't', name: 'Read', input: { file_path: 'C:\\a\\b.txt' } }] } });
   addMessage(items, { type: 'assistant', uuid: '4', parent_tool_use_id: 'z', message: { content: [{ type: 'text', text: 'helper' }] } });
   addMessage(items, { type: 'user', uuid: '5', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: [{ type: 'text', text: 'body' }] }] } });
